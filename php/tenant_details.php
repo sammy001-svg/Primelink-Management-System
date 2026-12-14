@@ -63,7 +63,7 @@ require_once __DIR__ . '/includes/corrections.php';
 require_once __DIR__ . '/includes/tenant_notify.php';
 require_once __DIR__ . '/includes/bank_accounts.php';
 require_once __DIR__ . '/includes/payment_alloc.php';
-require_once __DIR__ . '/includes/statement.php';
+require_once __DIR__ . '/includes/statement_doc.php';
 ensureCorrectionSchema($pdo);
 ensureBankAccountSchema($pdo);
 ensurePaymentAllocSchema($pdo);
@@ -836,41 +836,41 @@ include __DIR__ . '/includes/sidebar.php';
     <!-- ═══════════════════ STATEMENT ═══════════════════ -->
     <div id="content-statement" class="tab-content <?php echo $activeTab !== 'statement' ? 'hidden' : ''; ?>">
         <?php
-        $stmtPeriod = $_GET['stmt_period'] ?? 'all';
-        if (!in_array($stmtPeriod, ['all', 'this_month', 'last_month', 'last_3m', 'this_year'], true)) $stmtPeriod = 'all';
-        [$stmtFrom, $stmtTo, $stmtLabel] = statementPeriod($stmtPeriod);
+        $stmtPeriod = (string)($_GET['stmt_period'] ?? 'all');
+        if (!array_key_exists($stmtPeriod, statementPeriodOptions())) $stmtPeriod = 'all';
+        $stmtFromIn = (string)($_GET['stmt_from'] ?? '');
+        $stmtToIn   = (string)($_GET['stmt_to'] ?? '');
+        [$stmtFrom, $stmtTo, $stmtLabel] = statementPeriod($stmtPeriod, $stmtFromIn, $stmtToIn);
 
-        $ledger = statementLedger($pdo, $tenantId, $stmtFrom, $stmtTo);
-        $ageing = statementAgeing($pdo, $tenantId);
+        $stmtDoc = tenantStatementDoc($pdo, $tenantId, $stmtFrom, $stmtTo);
+        $ledger  = $stmtDoc['data']['ledger'];
+
+        $stmtPrintUrl = 'view_statement.php?' . http_build_query(array_filter([
+            'tenant_id' => $tenantId,
+            'period'    => $stmtPeriod,
+            'from'      => $stmtPeriod === 'custom' ? $stmtFromIn : null,
+            'to'        => $stmtPeriod === 'custom' ? $stmtToIn : null,
+            'print'     => '1',
+        ], fn($v) => $v !== null && $v !== ''));
         ?>
 
         <!-- Period + print -->
         <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div class="flex gap-2 flex-wrap">
-            <?php foreach ([
-                'all'        => 'All time',
-                'this_month' => 'This month',
-                'last_month' => 'Last month',
-                'last_3m'    => 'Last 3 months',
-                'this_year'  => 'This year',
-            ] as $pk => $pl): ?>
-                <a href="?id=<?php echo urlencode($tenantId); ?>&tab=statement&stmt_period=<?php echo $pk; ?>"
-                   class="px-3 py-1.5 rounded-lg text-[11.5px] font-medium transition-colors"
-                   style="<?php echo $stmtPeriod === $pk
-                        ? 'background:var(--text);color:var(--surface);'
-                        : 'background:var(--surface-hover);color:var(--text-muted);'; ?>">
-                    <?php echo $pl; ?>
-                </a>
-            <?php endforeach; ?>
-            </div>
-            <a href="view_statement.php?tenant_id=<?php echo urlencode($tenantId); ?>&period=<?php echo urlencode($stmtPeriod === 'all' ? 'all' : $stmtPeriod); ?>&print=1"
-               target="_blank" class="btn-primary">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>
-                Print statement
-            </a>
+            <p class="text-[12px]" style="color:var(--text-muted)">
+                Statement as the tenant receives it &middot; <?php echo htmlspecialchars($stmtLabel); ?>
+            </p>
+            <?php echo statementToolbar([
+                'action'    => 'tenant_details.php',
+                'hidden'    => ['id' => $tenantId, 'tab' => 'statement'],
+                'names'     => ['period' => 'stmt_period', 'from' => 'stmt_from', 'to' => 'stmt_to'],
+                'period'    => $stmtPeriod,
+                'from'      => $stmtFromIn,
+                'to'        => $stmtToIn,
+                'print_url' => $stmtPrintUrl,
+            ]); ?>
         </div>
 
-        <!-- Where the account stands -->
+        <!-- Movement in the period, for staff at a glance -->
         <div class="glass-card p-5 mb-4">
             <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <div>
@@ -889,110 +889,21 @@ include __DIR__ . '/includes/sidebar.php';
                     <p class="text-[10.5px]" style="color:var(--text-subtle)"><?php echo htmlspecialchars($stmtLabel); ?></p>
                 </div>
                 <div>
-                    <p class="kpi-label">Balance now</p>
+                    <p class="kpi-label">Amount due</p>
                     <p class="kpi-value mt-0.5 tabular" style="color:<?php echo $ledger['closing'] > 0.009 ? 'var(--danger)' : 'var(--positive)'; ?>">
                         <?php echo $currency; ?> <?php echo number_format($ledger['closing'], 2); ?>
                     </p>
-                    <p class="text-[10.5px]" style="color:var(--text-subtle)"><?php echo $ledger['closing'] > 0.009 ? 'owing' : 'settled'; ?></p>
-                </div>
-            </div>
-        </div>
-
-        <?php if ($ageing['total'] > 0.009): ?>
-        <div class="glass-card p-5 mb-4">
-            <p class="section-label mb-3">How long this balance has been owed</p>
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <?php foreach (['current', 'd30', 'd60', 'd90'] as $bk): ?>
-                <div>
-                    <p class="text-[11.5px]" style="color:var(--text-muted)"><?php echo htmlspecialchars(ageingLabel($bk)); ?></p>
-                    <p class="text-[15px] font-semibold tabular mt-0.5"
-                       style="color:<?php echo ($bk !== 'current' && $ageing[$bk] > 0.009) ? 'var(--danger)' : 'var(--text)'; ?>">
-                        <?php echo $currency; ?> <?php echo number_format($ageing[$bk], 2); ?>
+                    <p class="text-[10.5px]" style="color:var(--text-subtle)">
+                        <?php echo $ledger['closing'] > 0.009 ? 'owing' : ($ledger['closing'] < -0.009 ? 'in credit' : 'settled'); ?>
+                        as at <?php echo date('d M Y', strtotime($ledger['to'])); ?>
                     </p>
                 </div>
-                <?php endforeach; ?>
             </div>
         </div>
-        <?php endif; ?>
 
-        <!-- The ledger -->
-        <div class="glass-card overflow-hidden">
-            <div class="px-5 py-3" style="border-bottom:1px solid var(--border);">
-                <h3 class="text-[13px] font-semibold" style="color:var(--text)">Statement of account &mdash; <?php echo htmlspecialchars($stmtLabel); ?></h3>
-                <p class="text-[11px]" style="color:var(--text-subtle)">Charges and payments in date order, with the running balance.</p>
-            </div>
-
-            <div class="overflow-x-auto">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Date</th>
-                            <th>Description</th>
-                            <th class="text-right">Charged</th>
-                            <th class="text-right">Paid</th>
-                            <th class="text-right">Balance</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php if ($stmtFrom): ?>
-                        <tr style="background:var(--surface-sunk);">
-                            <td class="whitespace-nowrap"><?php echo date('d M Y', strtotime($stmtFrom)); ?></td>
-                            <td style="color:var(--text-muted)">Balance brought forward</td>
-                            <td class="text-right" style="color:var(--text-subtle)">&mdash;</td>
-                            <td class="text-right" style="color:var(--text-subtle)">&mdash;</td>
-                            <td class="text-right font-medium tabular" style="color:<?php echo $ledger['opening'] > 0.009 ? 'var(--danger)' : 'var(--text)'; ?>">
-                                <?php echo number_format($ledger['opening'], 2); ?>
-                            </td>
-                        </tr>
-                        <?php endif; ?>
-
-                        <?php if (empty($ledger['rows'])): ?>
-                        <tr><td colspan="5" class="text-center py-10" style="color:var(--text-muted)">
-                            Nothing charged or received in this period.
-                        </td></tr>
-                        <?php else: ?>
-                        <?php foreach ($ledger['rows'] as $row):
-                            $isCharge = $row['kind'] === 'charge';
-                            $isOvd    = $isCharge && ($row['status'] ?? '') === 'Overdue';
-                        ?>
-                        <tr>
-                            <td class="whitespace-nowrap"><?php echo date('d M Y', strtotime((string)$row['date'])); ?></td>
-                            <td>
-                                <span style="color:var(--text)"><?php echo htmlspecialchars((string)$row['title']); ?></span>
-                                <span class="badge <?php echo $isCharge ? ($isOvd ? 'badge-red' : 'badge-orange') : 'badge-green'; ?> ml-1.5">
-                                    <?php echo $isCharge ? ($isOvd ? 'Overdue' : 'Invoice') : 'Payment'; ?>
-                                </span>
-                                <?php if (!empty($row['detail'])): ?>
-                                <p class="text-[10.5px] mt-0.5" style="color:var(--text-subtle)"><?php echo htmlspecialchars((string)$row['detail']); ?></p>
-                                <?php endif; ?>
-                                <?php if (!empty($row['reference'])): ?>
-                                <p class="text-[10.5px]" style="color:var(--text-subtle)">Ref <?php echo htmlspecialchars((string)$row['reference']); ?></p>
-                                <?php endif; ?>
-                            </td>
-                            <td class="text-right tabular"><?php echo $row['debit'] > 0 ? number_format($row['debit'], 2) : '<span style="color:var(--text-subtle)">&mdash;</span>'; ?></td>
-                            <td class="text-right tabular" style="color:var(--positive)"><?php echo $row['credit'] > 0 ? number_format($row['credit'], 2) : '<span style="color:var(--text-subtle)">&mdash;</span>'; ?></td>
-                            <td class="text-right font-medium tabular" style="color:<?php echo $row['balance'] > 0.009 ? 'var(--danger)' : 'var(--text)'; ?>">
-                                <?php echo number_format($row['balance'], 2); ?>
-                            </td>
-                        </tr>
-                        <?php endforeach; ?>
-                        <?php endif; ?>
-                    </tbody>
-                    <tfoot>
-                        <tr style="background:var(--surface-sunk);">
-                            <td colspan="2" class="font-medium" style="color:var(--text)">
-                                <?php echo $stmtFrom ? 'Movement this period' : 'Total'; ?>
-                            </td>
-                            <td class="text-right font-medium tabular"><?php echo number_format($ledger['charged'], 2); ?></td>
-                            <td class="text-right font-medium tabular" style="color:var(--positive)"><?php echo number_format($ledger['paid'], 2); ?></td>
-                            <td class="text-right font-semibold tabular" style="color:<?php echo $ledger['closing'] > 0.009 ? 'var(--danger)' : 'var(--positive)'; ?>">
-                                <?php echo number_format($ledger['closing'], 2); ?>
-                            </td>
-                        </tr>
-                    </tfoot>
-                </table>
-            </div>
-        </div>
+        <!-- The statement itself -->
+        <?php echo statementDocStyles(); ?>
+        <div class="sd-paper"><?php echo renderStatementDoc($stmtDoc); ?></div>
     </div>
 
     <div id="content-maintenance" class="tab-content <?php echo $activeTab !== 'maintenance' ? 'hidden' : ''; ?>">

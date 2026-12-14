@@ -169,32 +169,21 @@ for ($i = 5; $i >= 0; $i--) {
     $trendValues[] = $_trendRaw[date('Y-m', strtotime("-$i months"))] ?? 0;
 }
 
-// ── Transactions for statement tab ────────────────────────────────────
-$propertyTransactions = [];
-try {
-    $stmt = $pdo->prepare("
-        SELECT tx.*, t.full_name AS tenant_name
-        FROM transactions tx
-        JOIN tenants t ON tx.tenant_id = t.id
-        WHERE tx.tenant_id IN (
-            SELECT DISTINCT l.tenant_id FROM leases l
-            JOIN units u ON l.unit_id = u.id WHERE u.property_id = ?
-        )
-        ORDER BY tx.transaction_date DESC
-        LIMIT 200
-    ");
-    $stmt->execute([$propertyId]);
-    $propertyTransactions = $stmt->fetchAll();
-} catch (PDOException $_e) {}
-
-$stmtPeriod = $_GET['stmt_period'] ?? 'all';
-$stmtTxArr = match($stmtPeriod) {
-    'month'   => array_values(array_filter($propertyTransactions, fn($t) => date('Y-m', strtotime($t['transaction_date'])) === date('Y-m'))),
-    '3months' => array_values(array_filter($propertyTransactions, fn($t) => strtotime($t['transaction_date']) >= strtotime('-3 months'))),
-    'ytd'     => array_values(array_filter($propertyTransactions, fn($t) => date('Y', strtotime($t['transaction_date'])) === date('Y'))),
-    default   => $propertyTransactions,
-};
-$stmtCollected = array_sum(array_map(fn($t) => $t['status'] === 'Paid' ? (float)$t['amount'] : 0, $stmtTxArr));
+// ── Statement tab: the property's income account, as the owner receives it ──
+require_once __DIR__ . '/includes/statement_doc.php';
+$stmtPeriod = (string)($_GET['stmt_period'] ?? 'this_year');
+if (!array_key_exists($stmtPeriod, statementPeriodOptions())) $stmtPeriod = 'this_year';
+$stmtFromIn = (string)($_GET['stmt_from'] ?? '');
+$stmtToIn   = (string)($_GET['stmt_to'] ?? '');
+[$stmtFrom, $stmtTo, $stmtLabel] = statementPeriod($stmtPeriod, $stmtFromIn, $stmtToIn);
+$stmtDoc = landlordStatementDoc($pdo, null, (string)$propertyId, $stmtFrom, $stmtTo);
+$stmtPrintUrl = 'landlord_statement.php?' . http_build_query(array_filter([
+    'property_id' => $propertyId,
+    'period'      => $stmtPeriod,
+    'from'        => $stmtPeriod === 'custom' ? $stmtFromIn : null,
+    'to'          => $stmtPeriod === 'custom' ? $stmtToIn : null,
+    'print'       => '1',
+], fn($v) => $v !== null && $v !== ''));
 
 // ── Maintenance requests ──────────────────────────────────────────────
 $maintenanceRequests = [];
@@ -752,79 +741,48 @@ $tabs = [
 <!-- ══ TAB: STATEMENT ════════════════════════════════════════════════════ -->
 <div id="content-statement" class="tab-content <?php echo $activeTab !== 'statement' ? 'hidden' : ''; ?> space-y-6">
 
-    <!-- Period filter -->
-    <div class="glass-card p-4">
-        <div class="flex flex-wrap gap-2 items-center">
-            <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest mr-2">Period:</span>
-            <?php foreach (['month' => 'This Month', '3months' => 'Last 3 Months', 'ytd' => 'Year to Date', 'all' => 'All Time'] as $pk => $pl): ?>
-            <a href="?id=<?php echo $propertyId; ?>&tab=statement&stmt_period=<?php echo $pk; ?>"
-               class="px-3 py-1.5 rounded-lg text-xs font-black transition-all <?php echo $stmtPeriod === $pk ? 'bg-accent-green text-slate-900' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'; ?>">
-                <?php echo $pl; ?>
-            </a>
-            <?php endforeach; ?>
-        </div>
+    <!-- Period + print -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <p class="text-xs text-slate-500 dark:text-slate-400 font-medium">
+            Property statement &middot; <?php echo htmlspecialchars($stmtLabel); ?>
+        </p>
+        <?php echo statementToolbar([
+            'action'    => 'property_details.php',
+            'hidden'    => ['id' => $propertyId, 'tab' => 'statement'],
+            'names'     => ['period' => 'stmt_period', 'from' => 'stmt_from', 'to' => 'stmt_to'],
+            'period'    => $stmtPeriod,
+            'from'      => $stmtFromIn,
+            'to'        => $stmtToIn,
+            'print_url' => $stmtPrintUrl,
+        ]); ?>
     </div>
 
-    <!-- Statement KPIs -->
+    <?php if ($stmtDoc):
+        $stmtTotals = $stmtDoc['data']['ledger']['totals'];
+    ?>
+    <!-- Movement in the period, for staff at a glance -->
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div class="glass-card p-5 border-l-4 border-accent-green">
-            <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Collected</p>
-            <h3 class="text-2xl font-black text-accent-green"><?php echo $currency; ?> <?php echo number_format($stmtCollected); ?></h3>
-            <p class="text-[10px] font-bold text-slate-400 mt-1 uppercase"><?php echo match($stmtPeriod) { 'month' => date('F Y'), '3months' => 'Last 3 months', 'ytd' => 'Year ' . date('Y'), default => 'All time' }; ?></p>
+            <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Rent Collected</p>
+            <h3 class="text-2xl font-black text-accent-green"><?php echo $currency; ?> <?php echo number_format($stmtTotals['collected'], 2); ?></h3>
+            <p class="text-[10px] font-bold text-slate-400 mt-1 uppercase"><?php echo htmlspecialchars($stmtLabel); ?></p>
         </div>
         <div class="glass-card p-5 border-l-4 border-blue-500">
-            <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Transactions</p>
-            <h3 class="text-2xl font-black text-slate-900 dark:text-white"><?php echo count($stmtTxArr); ?></h3>
+            <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Net Income</p>
+            <h3 class="text-2xl font-black text-slate-900 dark:text-white"><?php echo $currency; ?> <?php echo number_format($stmtDoc['data']['ledger']['closing'], 2); ?></h3>
+            <p class="text-[10px] font-bold text-slate-400 mt-1 uppercase">after fees, repairs &amp; expenses</p>
         </div>
         <div class="glass-card p-5 border-l-4 border-red-500">
             <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Outstanding</p>
             <h3 class="text-2xl font-black text-red-500"><?php echo $currency; ?> <?php echo number_format($totalOutstanding); ?></h3>
-            <p class="text-[10px] font-bold text-slate-400 mt-1 uppercase">All active tenants</p>
+            <p class="text-[10px] font-bold text-slate-400 mt-1 uppercase">Owed by current tenants</p>
         </div>
     </div>
 
-    <!-- Transactions table -->
-    <div class="glass-card overflow-hidden">
-        <div class="p-5 border-b border-slate-100 dark:border-slate-800">
-            <h3 class="text-sm font-black tracking-tight">Transaction History</h3>
-        </div>
-        <div class="overflow-x-auto">
-            <table class="w-full text-left">
-                <thead class="bg-slate-50/50 dark:bg-slate-800/30">
-                    <tr>
-                        <th class="p-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Date</th>
-                        <th class="p-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Tenant</th>
-                        <th class="p-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Type</th>
-                        <th class="p-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Reference</th>
-                        <th class="p-4 text-[10px] font-black text-slate-400 uppercase tracking-widest text-right">Amount</th>
-                        <th class="p-4 text-[10px] font-black text-slate-400 uppercase tracking-widest text-center">Status</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
-                    <?php if (empty($stmtTxArr)): ?>
-                    <tr><td colspan="6" class="p-10 text-center text-slate-400 italic text-xs font-medium">No transactions for this period.</td></tr>
-                    <?php else: ?>
-                    <?php foreach ($stmtTxArr as $tx): ?>
-                    <tr class="hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors">
-                        <td class="p-4 text-xs font-bold text-slate-600 dark:text-slate-400"><?php echo date('d M Y', strtotime($tx['transaction_date'])); ?></td>
-                        <td class="p-4 text-xs font-bold text-slate-900 dark:text-white"><?php echo htmlspecialchars($tx['tenant_name'] ?? '—'); ?></td>
-                        <td class="p-4 text-xs font-bold text-slate-600 dark:text-slate-400"><?php echo htmlspecialchars($tx['transaction_type'] ?? 'Payment'); ?></td>
-                        <td class="p-4 text-xs font-mono text-slate-500"><?php echo htmlspecialchars($tx['reference_code'] ?? '—'); ?></td>
-                        <td class="p-4 text-right font-black text-sm"><?php echo $currency; ?> <?php echo number_format($tx['amount']); ?></td>
-                        <td class="p-4 text-center">
-                            <?php
-                            $txStatus = $tx['status'] ?? 'Paid';
-                            $txColor = match($txStatus) { 'Paid' => 'bg-green-500/10 text-green-500', 'Pending' => 'bg-orange-500/10 text-orange-500', default => 'bg-slate-100 dark:bg-slate-700 text-slate-500' };
-                            ?>
-                            <span class="px-2.5 py-1 <?php echo $txColor; ?> rounded-full text-[9px] font-black uppercase"><?php echo htmlspecialchars($txStatus); ?></span>
-                        </td>
-                    </tr>
-                    <?php endforeach; ?>
-                    <?php endif; ?>
-                </tbody>
-            </table>
-        </div>
-    </div>
+    <!-- The statement itself -->
+    <?php echo statementDocStyles(); ?>
+    <div class="sd-paper"><?php echo renderStatementDoc($stmtDoc); ?></div>
+    <?php endif; ?>
 
 </div><!-- /statement -->
 

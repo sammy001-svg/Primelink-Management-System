@@ -208,14 +208,21 @@ $stmt = $pdo->prepare("SELECT * FROM landlord_advances WHERE landlord_id = ? ORD
 $stmt->execute([$landlordId]);
 $advances = $stmt->fetchAll();
 
-// ── Statement period filter ───────────────────────────────────────────
-$stmtPeriod = $_GET['stmt_period'] ?? 'all';
-$stmtFiltered = match($stmtPeriod) {
-    'month'   => array_values(array_filter($statements, fn($s) => date('Y-m', strtotime($s['created_at'])) === date('Y-m'))),
-    '3months' => array_values(array_filter($statements, fn($s) => strtotime($s['created_at']) >= strtotime('-3 months'))),
-    'ytd'     => array_values(array_filter($statements, fn($s) => date('Y', strtotime($s['created_at'])) === date('Y'))),
-    default   => $statements,
-};
+// ── Statement: the landlord's account with us, as they receive it ─────
+require_once __DIR__ . '/includes/statement_doc.php';
+$stmtPeriod = (string)($_GET['stmt_period'] ?? 'this_year');
+if (!array_key_exists($stmtPeriod, statementPeriodOptions())) $stmtPeriod = 'this_year';
+$stmtFromIn = (string)($_GET['stmt_from'] ?? '');
+$stmtToIn   = (string)($_GET['stmt_to'] ?? '');
+[$stmtFrom, $stmtTo, $stmtLabel] = statementPeriod($stmtPeriod, $stmtFromIn, $stmtToIn);
+$stmtDoc = landlordStatementDoc($pdo, $landlordId, null, $stmtFrom, $stmtTo);   // tabs switch in the browser
+$stmtPrintUrl = 'landlord_statement.php?' . http_build_query(array_filter([
+    'landlord_id' => $landlordId,
+    'period'      => $stmtPeriod,
+    'from'        => $stmtPeriod === 'custom' ? $stmtFromIn : null,
+    'to'          => $stmtPeriod === 'custom' ? $stmtToIn : null,
+    'print'       => '1',
+], fn($v) => $v !== null && $v !== ''));
 
 // ── Documents ─────────────────────────────────────────────────────────
 $documents = [];
@@ -641,96 +648,52 @@ include __DIR__ . '/includes/sidebar.php';
     <!-- ════════════════════════════════════════════════════════════ -->
     <div id="tab_statement" class="space-y-5 <?php echo $tab !== 'statement' ? 'hidden' : ''; ?>">
 
-        <!-- Period filter -->
-        <div class="flex gap-2 flex-wrap">
-            <?php foreach ([
-                ['all',     'All Time'],
-                ['month',   'This Month'],
-                ['3months', 'Last 3 Months'],
-                ['ytd',     'YTD ' . date('Y')],
-            ] as [$pk, $plbl]): ?>
-            <a href="?id=<?php echo urlencode($landlordId); ?>&tab=statement&stmt_period=<?php echo $pk; ?>"
-               class="px-3 py-1.5 rounded-lg text-xs font-black transition-all <?php echo $stmtPeriod === $pk ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white'; ?>">
-                <?php echo $plbl; ?>
-            </a>
-            <?php endforeach; ?>
+        <!-- Period + print -->
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <p class="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                Statement as the landlord receives it &middot; <?php echo htmlspecialchars($stmtLabel); ?>
+            </p>
+            <?php echo statementToolbar([
+                'action'    => 'landlord_profile.php',
+                'hidden'    => ['id' => $landlordId, 'tab' => 'statement'],
+                'names'     => ['period' => 'stmt_period', 'from' => 'stmt_from', 'to' => 'stmt_to'],
+                'period'    => $stmtPeriod,
+                'from'      => $stmtFromIn,
+                'to'        => $stmtToIn,
+                'print_url' => $stmtPrintUrl,
+            ]); ?>
         </div>
 
-        <!-- Summary bar -->
+        <?php if ($stmtDoc):
+            $stmtTotals = $stmtDoc['data']['ledger']['totals'];
+            $stmtClose  = $stmtDoc['data']['ledger']['closing'];
+        ?>
+        <!-- Movement in the period, for staff at a glance -->
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <?php
-            $stmtPaid     = array_sum(array_column(array_filter($stmtFiltered, fn($s) => $s['status'] === 'Paid'),    'amount'));
-            $stmtUnpaid   = array_sum(array_column(array_filter($stmtFiltered, fn($s) => $s['status'] !== 'Paid' && $s['status'] !== 'Cancelled'), 'amount'));
-            $stmtMgmtFee  = $feeType === 'percentage' ? ($stmtPaid * $feeSetting / 100) : ($feeSetting * 12);
-            $stmtNet      = max(0, $stmtPaid - $stmtMgmtFee);
-            ?>
             <div class="glass-card p-4 border-l-[3px] border-emerald-500">
-                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Total Collected</p>
-                <p class="text-xl font-black text-emerald-500 mt-1"><?php echo $currency; ?> <?php echo number_format($stmtPaid); ?></p>
+                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Rent Collected</p>
+                <p class="text-xl font-black text-emerald-500 mt-1"><?php echo $currency; ?> <?php echo number_format($stmtTotals['collected'], 2); ?></p>
             </div>
             <div class="glass-card p-4 border-l-[3px] border-orange-400">
-                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Management Fee</p>
-                <p class="text-xl font-black text-orange-500 mt-1"><?php echo $currency; ?> <?php echo number_format($stmtMgmtFee); ?></p>
-                <p class="text-[10px] text-slate-400"><?php echo $feeDisplay; ?></p>
+                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Fees &amp; Costs</p>
+                <p class="text-xl font-black text-orange-500 mt-1"><?php echo $currency; ?> <?php echo number_format(-($stmtTotals['fees'] + $stmtTotals['repairs'] + $stmtTotals['expenses']), 2); ?></p>
+                <p class="text-[10px] text-slate-400"><?php echo htmlspecialchars($feeDisplay ?? ''); ?> fee, repairs, expenses</p>
             </div>
             <div class="glass-card p-4 border-l-[3px] border-blue-500">
-                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Net to Landlord</p>
-                <p class="text-xl font-black text-blue-600 mt-1"><?php echo $currency; ?> <?php echo number_format($stmtNet); ?></p>
+                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Advances &amp; Payouts</p>
+                <p class="text-xl font-black text-blue-600 mt-1"><?php echo $currency; ?> <?php echo number_format(-($stmtTotals['advances'] + $stmtTotals['payouts']), 2); ?></p>
             </div>
-            <div class="glass-card p-4 border-l-[3px] border-red-400">
-                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Pending / Overdue</p>
-                <p class="text-xl font-black text-red-500 mt-1"><?php echo $currency; ?> <?php echo number_format($stmtUnpaid); ?></p>
+            <div class="glass-card p-4 border-l-[3px] <?php echo $stmtClose < -0.009 ? 'border-red-400' : 'border-slate-900 dark:border-white'; ?>">
+                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Balance Payable</p>
+                <p class="text-xl font-black <?php echo $stmtClose < -0.009 ? 'text-red-500' : 'text-slate-900 dark:text-white'; ?> mt-1"><?php echo $currency; ?> <?php echo number_format($stmtClose, 2); ?></p>
+                <p class="text-[10px] text-slate-400">as at <?php echo date('d M Y', strtotime($stmtDoc['data']['ledger']['to'])); ?></p>
             </div>
         </div>
 
-        <div class="glass-card overflow-hidden">
-            <div class="p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                <h3 class="font-black text-slate-900 dark:text-white">Transaction History</h3>
-                <span class="text-[10px] text-slate-400 font-bold"><?php echo count($stmtFiltered); ?> entries<?php echo $stmtPeriod !== 'all' ? ' · filtered' : ''; ?></span>
-            </div>
-            <?php if (empty($stmtFiltered)): ?>
-            <p class="p-12 text-center text-slate-400 italic">No transactions in this period.</p>
-            <?php else: ?>
-            <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse min-w-[700px]">
-                <thead>
-                    <tr class="bg-slate-50 dark:bg-slate-800/50">
-                        <th class="px-5 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest">Date</th>
-                        <th class="px-5 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest">Type</th>
-                        <th class="px-5 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest">Tenant</th>
-                        <th class="px-5 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest">Unit / Property</th>
-                        <th class="px-5 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest">Amount</th>
-                        <th class="px-5 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest">Status</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
-                    <?php foreach ($stmtFiltered as $s): ?>
-                    <tr class="hover:bg-slate-50/50 dark:hover:bg-slate-800/20">
-                        <td class="px-5 py-3 text-xs text-slate-500 font-medium whitespace-nowrap"><?php echo date('d M Y', strtotime($s['created_at'])); ?></td>
-                        <td class="px-5 py-3">
-                            <span class="text-[10px] font-black px-2 py-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg text-slate-600 dark:text-slate-400">
-                                <?php echo htmlspecialchars($s['invoice_type']); ?>
-                            </span>
-                        </td>
-                        <td class="px-5 py-3 text-sm font-bold text-slate-700 dark:text-slate-300"><?php echo htmlspecialchars($s['tenant_name']); ?></td>
-                        <td class="px-5 py-3">
-                            <p class="text-xs text-slate-600 dark:text-slate-300 font-bold">Unit <?php echo htmlspecialchars($s['unit_number']); ?></p>
-                            <p class="text-[10px] text-slate-400"><?php echo htmlspecialchars($s['property_title']); ?></p>
-                        </td>
-                        <td class="px-5 py-3 font-black text-sm text-slate-900 dark:text-white"><?php echo $currency; ?> <?php echo number_format((float)$s['amount']); ?></td>
-                        <td class="px-5 py-3">
-                            <span class="text-[9px] font-black uppercase px-2 py-0.5 rounded-lg
-                                <?php echo match($s['status']) { 'Paid' => 'bg-emerald-100 text-emerald-700', 'Overdue' => 'bg-red-100 text-red-700', 'Cancelled' => 'bg-slate-100 text-slate-500', default => 'bg-orange-100 text-orange-700' }; ?>">
-                                <?php echo $s['status']; ?>
-                            </span>
-                        </td>
-                    </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
-            </div>
-            <?php endif; ?>
-        </div>
+        <!-- The statement itself -->
+        <?php echo statementDocStyles(); ?>
+        <div class="sd-paper"><?php echo renderStatementDoc($stmtDoc); ?></div>
+        <?php endif; ?>
     </div>
 
     <!-- ════════════════════════════════════════════════════════════ -->
