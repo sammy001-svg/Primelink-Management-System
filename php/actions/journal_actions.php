@@ -13,6 +13,8 @@ $action   = $_POST['action'] ?? '';
 $redirect = trim($_POST['_redirect'] ?? '../journals.php');
 
 self_heal_journals($pdo);
+require_once __DIR__ . '/../includes/gl_posting.php';
+ensureGlSchema($pdo);   // adds the automatic-posting columns the guards below read
 
 // ── Create Journal Entry ──────────────────────────────────────────────
 if ($action === 'create_entry') {
@@ -102,6 +104,13 @@ if ($action === 'reverse_entry') {
         header('Location: ' . $redirect . '?error=' . urlencode('Entry not found or not in Posted status.'));
         exit;
     }
+    // Automatic entries follow their invoice or receipt; reversing one by hand would leave the two out of step
+    if (!empty($entry['is_system'])) {
+        header('Location: ' . $redirect . '?error=' . urlencode(
+            $entry['reference'] . ' was posted automatically from a tenant ' . ($entry['source_type'] === 'invoice' ? 'invoice' : 'receipt')
+            . '. Correct or cancel that document instead — the ledger is reversed and re-posted to match.'));
+        exit;
+    }
 
     $linesStmt = $pdo->prepare("SELECT * FROM journal_lines WHERE journal_entry_id = ?");
     $linesStmt->execute([$entryId]);
@@ -131,7 +140,7 @@ if ($action === 'reverse_entry') {
 // ── Delete Draft Entry ────────────────────────────────────────────────
 if ($action === 'delete_entry') {
     $entryId = trim($_POST['entry_id'] ?? '');
-    $stmt = $pdo->prepare("SELECT reference FROM journal_entries WHERE id = ? AND status = 'Draft'");
+    $stmt = $pdo->prepare("SELECT reference FROM journal_entries WHERE id = ? AND status = 'Draft' AND COALESCE(is_system, 0) = 0");
     $stmt->execute([$entryId]);
     $entry = $stmt->fetch();
     if (!$entry) {
@@ -198,6 +207,39 @@ if ($action === 'toggle_account') {
     $accId = trim($_POST['account_id'] ?? '');
     $pdo->prepare("UPDATE accounts SET is_active = 1 - is_active WHERE id = ?")->execute([$accId]);
     header('Location: ' . $redirect . '?success=account_updated');
+    exit;
+}
+
+// ── Automatic posting: posting rules, cut-over, catch-up ──────────────
+if ($action === 'gl_save_settings' || $action === 'gl_sync') {
+    require_once __DIR__ . '/../includes/settings.php';
+    require_once __DIR__ . '/../includes/gl_posting.php';
+    ensureGlSchema($pdo);
+
+    if ($action === 'gl_save_settings') {
+        if (($_SESSION['role'] ?? '') !== 'admin') {
+            header('Location: ' . $redirect . '?error=' . urlencode('Only an administrator can change the posting rules.'));
+            exit;
+        }
+        $map = (array)($_POST['map'] ?? []);
+        foreach (array_keys(GL_RULES) as $rule) {
+            $acc = trim((string)($map[$rule] ?? ''));
+            setSetting($pdo, 'gl_map_' . $rule, glValidAccount($pdo, $acc) ?? '');
+        }
+        $from = trim((string)($_POST['post_from'] ?? ''));
+        setSetting($pdo, 'gl_post_from', preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) ? $from : '');
+        setSetting($pdo, 'gl_auto_post', !empty($_POST['auto_post']) ? '1' : '0');
+        logAction($pdo, 'gl_settings_saved', 'Journals', 'gl', 'Automatic posting ' . (!empty($_POST['auto_post']) ? 'on' : 'off')
+            . ($from !== '' ? ", from {$from}" : ', all history'));
+    }
+
+    $res = glCatchUp($pdo, 1000);   // a large backlog is worked through over several presses
+    $msg = ($action === 'gl_save_settings' ? 'Posting rules saved. ' : '')
+         . ($res['synced'] ? $res['synced'] . ' document' . ($res['synced'] === 1 ? '' : 's') . ' posted to the ledger. ' : 'The ledger is up to date. ')
+         . ($res['remaining'] ? $res['remaining'] . ' still to post — run Sync again. ' : '')
+         . ($res['errors'] ? $res['errors'] . ' could not be posted; see the error log.' : '');
+    logAction($pdo, 'gl_sync', 'Journals', 'gl', trim($msg));
+    header('Location: ' . $redirect . '?success=gl&msg=' . urlencode(trim($msg)));
     exit;
 }
 

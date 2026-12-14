@@ -13,9 +13,11 @@ require_once __DIR__ . '/../includes/settings.php';
 require_once __DIR__ . '/../includes/tenant_notify.php';
 require_once __DIR__ . '/../includes/bank_accounts.php';
 require_once __DIR__ . '/../includes/corrections.php';
+require_once __DIR__ . '/../includes/gl_posting.php';
 
 ensureTransactionColumns($pdo);
 ensureBankAccountSchema($pdo);
+ensureGlSchema($pdo);   // before any transaction: table changes would commit it
 
 /**
  * Load the fields the notification dispatcher needs for a tenant, including
@@ -159,10 +161,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         try {
             $invId = generateUUID();
+            $pdo->beginTransaction();
             $pdo->prepare("
                 INSERT INTO invoices (id, tenant_id, lease_id, amount, due_date, status, invoice_type, description)
                 VALUES (?, ?, ?, ?, ?, 'Unpaid', ?, ?)
             ")->execute([$invId, $tenantId, $leaseId, $amount, $dueDate, $invoiceType, $description ?: null]);
+            glSync($pdo, 'invoice', $invId);   // the charge reaches the ledger with the invoice
+            $pdo->commit();
 
             // Notify the tenant across the channels the user asked for
             $channels = [
@@ -194,7 +199,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $q = $noticeSummary ? '&notice=' . urlencode($noticeSummary) : '';
             header("Location: ../view_invoice.php?id={$invId}&back_tenant={$tenantId}{$q}");
-        } catch (PDOException $e) {
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
             header("Location: ../tenant_details.php?id=$tenantId&tab=invoices&error=" . urlencode($e->getMessage()));
         }
         exit();
@@ -222,6 +228,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $items    = [];
 
         try {
+            $pdo->beginTransaction();
             foreach ($types as $type) {
                 $amt = (float)($amounts[$type] ?? 0);
                 if ($amt <= 0) continue;
@@ -231,10 +238,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     INSERT INTO invoices (id, tenant_id, lease_id, amount, due_date, status, invoice_type, description, batch_id)
                     VALUES (?, ?, ?, ?, ?, 'Unpaid', ?, ?, ?)
                 ")->execute([$invId, $tenantId, $leaseId, $amt, $dueDate, $type, $description ?: null, $batchId]);
+                glSync($pdo, 'invoice', $invId);
                 $created++;
                 $totalAmt += $amt;
                 $items[]   = ['invoice_type' => $type, 'amount' => $amt];
             }
+            $pdo->commit();
 
             if ($created === 0) {
                 header("Location: ../tenant_details.php?id=$tenantId&tab=invoices&error=" . urlencode('All amounts were zero — no invoices created.'));
@@ -270,7 +279,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $q = $noticeSummary ? '&notice=' . urlencode($noticeSummary) : '';
             header("Location: ../view_combined_invoice.php?batch_id={$batchId}{$q}");
-        } catch (PDOException $e) {
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
             header("Location: ../tenant_details.php?id={$tenantId}&tab=invoices&error=" . urlencode($e->getMessage()));
         }
         exit();
@@ -360,6 +370,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         try {
             $txId = generateUUID();
+            $pdo->beginTransaction();
             $pdo->prepare("
                 INSERT INTO transactions (id, tenant_id, amount, transaction_type, status, reference_code, bank_account_id, transaction_date)
                 VALUES (?, ?, ?, ?, 'Paid', ?, ?, ?)
@@ -372,6 +383,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($inv && abs((float)$inv['amount'] - $amount) < 0.01) {
                 $pdo->prepare("UPDATE invoices SET status = 'Paid' WHERE id = ?")->execute([$inv['id']]);
             }
+
+            // The receipt and its ledger posting are saved together or not at all
+            glSync($pdo, 'receipt', $txId);
+            $pdo->commit();
 
             logAction($pdo, 'payment_recorded', 'Transactions', $txId,
                 "{$txType}: {$currency} " . number_format($amount) . " | Ref: {$refCode} | Date: {$payDate}"
@@ -386,8 +401,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             header("Location: ../tenant_details.php?id={$tenantId}&tab=invoices&success=payment_recorded");
-        } catch (PDOException $e) {
-            header("Location: ../tenant_details.php?id={$tenantId}&tab=invoices&error=" . urlencode($e->getMessage()));
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            header("Location: ../tenant_details.php?id={$tenantId}&tab=invoices&error=" . urlencode('The payment was not saved: ' . $e->getMessage()));
         }
         exit();
     }

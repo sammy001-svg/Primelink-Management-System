@@ -364,7 +364,7 @@ include __DIR__ . '/includes/sidebar.php';
             <?php if ($ledgerAccounts): ?>
             <div class="space-y-1.5">
                 <label class="text-[10px] font-black text-slate-500 uppercase tracking-widest px-1">
-                    Ledger Account <span class="normal-case font-normal text-slate-400">(optional — links to the chart of accounts)</span>
+                    Ledger Account <span class="normal-case font-normal text-slate-400">(receipts banked here are debited to this account; if not linked they go to Cash)</span>
                 </label>
                 <select name="ledger_account_id" id="am_ledger" class="form-input">
                     <option value="">Not linked</option>

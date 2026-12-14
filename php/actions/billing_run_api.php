@@ -17,6 +17,8 @@ require_once __DIR__ . '/../includes/settings.php';
 require_once __DIR__ . '/../includes/corrections.php';
 require_once __DIR__ . '/../includes/billing_run.php';
 require_once __DIR__ . '/../includes/tenant_notify.php';
+require_once __DIR__ . '/../includes/gl_posting.php';
+glCatchUpOnExit($pdo);   // invoices raised here are posted to the ledger when the request finishes
 
 ensureCorrectionSchema($pdo);
 ensureBillingRunSchema($pdo);

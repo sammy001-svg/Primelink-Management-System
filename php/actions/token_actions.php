@@ -10,9 +10,11 @@ requireLogin();
 require_once __DIR__ . '/../includes/settings.php';
 require_once __DIR__ . '/../includes/bank_accounts.php';
 require_once __DIR__ . '/../includes/corrections.php';
+require_once __DIR__ . '/../includes/gl_posting.php';
 
 ensureTransactionColumns($pdo);
 ensureBankAccountSchema($pdo);
+ensureGlSchema($pdo);   // before any transaction: table changes would commit it
 
 $user = getCurrentUser($pdo);
 $role = $_SESSION['role'] ?? 'tenant';
@@ -225,6 +227,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmtConfirm->execute([$tokenReq['tenant_id']]);
 
             $pdo->commit();
+
+            // The confirmed token payment is now money received: post it
+            try { glCatchUp($pdo, 50); } catch (Throwable $e) { error_log('token gl: ' . $e->getMessage()); }
+
             header("Location: ../tokens.php?success=generated&code=" . urlencode($token_code));
             exit();
         } catch (PDOException $e) {
@@ -271,6 +277,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 VALUES (?, ?, ?, ?, 'System Generated', 'Paid', ?, ?, NOW())
             ");
             $stmtTrans->execute([$trans_id, $tenant_id, $amount, $trans_type, "Token: $token_code | Meter: $meter_number", $bankAcc['id'] ?? null]);
+
+            // The sale and its ledger posting are saved together or not at all
+            glSync($pdo, 'receipt', $trans_id);
 
             $pdo->commit();
             header("Location: ../tokens.php?success=generated&code=" . urlencode($token_code));

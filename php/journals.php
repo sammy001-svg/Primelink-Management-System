@@ -37,12 +37,10 @@ try {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 } catch (PDOException $e) {}
 
-// Seed default accounts if needed
-try {
-    if ((int)$pdo->query("SELECT COUNT(*) FROM accounts")->fetchColumn() === 0) {
-        require_once __DIR__ . '/actions/journal_actions.php'; // triggers seed via self_heal_journals()
-    }
-} catch (PDOException $e) {}
+// Default chart on a fresh install, and any invoices or receipts not yet in the ledger
+require_once __DIR__ . '/includes/gl_posting.php';
+ensureGlSchema($pdo);
+glCatchUp($pdo, 300);
 
 // ── Chart of accounts for select dropdowns ───────────────────────────
 $allAccounts = [];
@@ -285,6 +283,9 @@ include __DIR__ . '/includes/sidebar.php';
                 </td>
                 <td>
                     <span class="font-black text-slate-900 dark:text-white text-sm tracking-tight"><?php echo htmlspecialchars($je['reference']); ?></span>
+                    <?php if (!empty($je['is_system'])): ?>
+                    <span class="badge badge-blue ml-1" title="Posted automatically from a tenant <?php echo $je['source_type'] === 'invoice' ? 'invoice' : 'receipt'; ?>">Auto</span>
+                    <?php endif; ?>
                 </td>
                 <td class="max-w-sm">
                     <p class="text-sm font-medium text-slate-700 dark:text-slate-300 truncate"><?php echo htmlspecialchars($je['narration']); ?></p>
@@ -317,7 +318,7 @@ include __DIR__ . '/includes/sidebar.php';
                                 Delete
                             </button>
                         </form>
-                        <?php elseif ($je['status'] === 'Posted'): ?>
+                        <?php elseif ($je['status'] === 'Posted' && empty($je['is_system'])): ?>
                         <button onclick="openReverseModal('<?php echo $je['id']; ?>','<?php echo htmlspecialchars($je['reference']); ?>')"
                             class="px-3 py-1.5 bg-orange-50 dark:bg-orange-900/20 hover:bg-orange-100 text-orange-500 rounded-lg text-[10px] font-black uppercase transition-all whitespace-nowrap">
                             Reverse

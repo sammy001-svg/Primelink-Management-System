@@ -11,10 +11,12 @@ require_once __DIR__ . '/../includes/audit.php';
 require_once __DIR__ . '/../includes/corrections.php';
 require_once __DIR__ . '/../includes/bank_accounts.php';
 require_once __DIR__ . '/../includes/payment_alloc.php';
+require_once __DIR__ . '/../includes/gl_posting.php';
 
 ensureTransactionColumns($pdo);
 ensureBankAccountSchema($pdo);
 ensurePaymentAllocSchema($pdo);
+ensureGlSchema($pdo);   // before any transaction: table changes would commit it
 require_once __DIR__ . '/../includes/notify.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -86,6 +88,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Lines that name an invoice are grouped so one receipt covers them all
             $groupId = count($alloc['lines']) > 1 ? generateUUID() : null;
             $txId    = null;
+            $lineIds = [];
+
+            // Every line of the payment and its ledger posting are saved together or not at all
+            $pdo->beginTransaction();
 
             if ($alloc['lines']) {
                 foreach ($alloc['lines'] as $line) {
@@ -97,6 +103,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $payment_method, $description, $bank_account_id,
                         $groupId, $transaction_date,
                     ]);
+                    $lineIds[] = $lineId;
                     if ($status === 'Paid') resettleInvoice($pdo, $line['invoice_id']);
                 }
             } else {
@@ -107,8 +114,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $payment_method, $description, $bank_account_id,
                     null, $transaction_date,
                 ]);
+                $lineIds[] = $txId;
                 if ($status === 'Paid') resettleInvoice($pdo, $invoice_id);
             }
+
+            // Confirmed receipts go to the ledger now; a tenant's submission waits for confirmation
+            foreach ($lineIds as $lid) glSync($pdo, 'receipt', $lid);
+            $pdo->commit();
 
             $currencySym = getSetting($pdo, 'currency_symbol', 'KSh');
             $amtFmt = $currencySym . ' ' . number_format((float)$amount, 2);
@@ -132,8 +144,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $redirect = ($role === 'tenant') ? '../financials.php?success=payment_submitted' : '../tenant_payments.php?success=payment_recorded';
             header("Location: $redirect");
             exit();
-        } catch (PDOException $e) {
-            die("Error recording payment: " . $e->getMessage());
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            error_log('record payment: ' . $e->getMessage());
+            $back = ($role === 'tenant') ? '../financials.php' : '../tenant_payments.php';
+            header('Location: ' . $back . '?error=' . urlencode('The payment was not saved: ' . $e->getMessage()));
+            exit();
         }
     }
 
@@ -153,17 +169,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         try {
+            $invId = generateUUID();
+            $pdo->beginTransaction();
             $stmt = $pdo->prepare("INSERT INTO invoices (id, tenant_id, lease_id, amount, due_date, status, invoice_type) VALUES (?, ?, ?, ?, ?, 'Unpaid', ?)");
             $stmt->execute([
-                generateUUID(),
+                $invId,
                 $tenant_id,
                 $lease['id'],
                 $amount,
                 $due_date,
                 $invoice_type
             ]);
+            glSync($pdo, 'invoice', $invId);   // the charge reaches the ledger with the invoice
+            $pdo->commit();
 
-            $invId = generateUUID();
             $amtFmt = 'KSh ' . number_format((float)$amount);
             logAction($pdo, 'invoice_generated', 'Financials', $invId, "{$invoice_type} invoice — {$amtFmt} due {$due_date}");
             $tenantUser = $pdo->prepare("SELECT user_id FROM tenants WHERE id = ?");
@@ -173,7 +192,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             header("Location: ../tenant_payments.php?success=invoice_generated");
             exit();
-        } catch (PDOException $e) {
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            if (!$e instanceof PDOException) {
+                header('Location: ../tenant_payments.php?error=' . urlencode('The invoice was not saved: ' . $e->getMessage()));
+                exit();
+            }
             // Self-healing: If invoices table is missing or columns are missing
             if ($e->getCode() == '42S02') { // Table not found
                 try {

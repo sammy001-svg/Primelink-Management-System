@@ -21,9 +21,11 @@ require_once __DIR__ . '/../includes/settings.php';
 require_once __DIR__ . '/../includes/mailer.php';
 require_once __DIR__ . '/../includes/corrections.php';
 require_once __DIR__ . '/../includes/bank_accounts.php';
+require_once __DIR__ . '/../includes/gl_posting.php';
 
 ensureCorrectionSchema($pdo);
 ensureBankAccountSchema($pdo);
+ensureGlSchema($pdo);   // before any transaction: table changes would commit it
 
 $currency = getSetting($pdo, 'currency_symbol', 'KSh');
 $action   = $_POST['action'] ?? '';
@@ -136,8 +138,12 @@ if ($action === 'edit_invoice') {
             $invoiceId,
         ]);
 
+        // The ledger follows the correction in the same transaction: the old
+        // journal is reversed and the corrected one posted (or, if cancelled, reversed only)
+        glSync($pdo, 'invoice', $invoiceId);
+
         $pdo->commit();
-    } catch (PDOException $e) {
+    } catch (Throwable $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         $fail('Could not save the correction: ' . $e->getMessage());
     }
@@ -303,8 +309,11 @@ if ($action === 'edit_payment') {
             }
         }
 
+        // Re-post the receipt with its corrected amount, date or account
+        glSync($pdo, 'receipt', $paymentId);
+
         $pdo->commit();
-    } catch (PDOException $e) {
+    } catch (Throwable $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         $fail('Could not save the correction: ' . $e->getMessage());
     }

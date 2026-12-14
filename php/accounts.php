@@ -37,14 +37,19 @@ try {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 } catch (PDOException $e) {}
 
-// Seed defaults if empty
-try {
-    if ((int)$pdo->query("SELECT COUNT(*) FROM accounts")->fetchColumn() === 0) {
-        require_once __DIR__ . '/actions/journal_actions.php';
-    }
-} catch (PDOException $e) {}
+// ── Ledger schema, default chart, and automatic posting ───────────────
+// Invoices and receipts are posted as they are saved; anything raised in
+// bulk (billing runs, penalties) or from before automatic posting is caught
+// up here, so the balances below are always current when the page opens.
+require_once __DIR__ . '/includes/gl_posting.php';
+ensureGlSchema($pdo);
+$glRun   = glCatchUp($pdo, 300);
+$glRecon = glReconciliation($pdo);
+$isAdmin = ($_SESSION['role'] ?? '') === 'admin';
 
 // ── Fetch accounts with ledger totals ─────────────────────────────────
+// Only posted entries count. A reversed entry still counts, because its
+// reversal is posted beside it and the two net to nil; drafts do not.
 try {
     $accounts = $pdo->query("
         SELECT a.*,
@@ -52,8 +57,9 @@ try {
             COALESCE(SUM(jl.credit), 0) AS total_credit,
             COUNT(DISTINCT jl.journal_entry_id) AS entry_count
         FROM accounts a
-        LEFT JOIN journal_lines jl ON jl.account_id = a.id
-        LEFT JOIN journal_entries je ON jl.journal_entry_id = je.id AND je.status = 'Posted'
+        LEFT JOIN (journal_lines jl
+                   JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status IN ('Posted', 'Reversed'))
+               ON jl.account_id = a.id
         GROUP BY a.id
         ORDER BY a.code ASC
     ")->fetchAll();
@@ -81,7 +87,7 @@ $successMap = [
     'account_created' => 'Account added to chart of accounts.',
     'account_updated' => 'Account updated successfully.',
 ];
-if (!empty($_GET['success'])) $flash    = $successMap[$_GET['success']] ?? 'Done.';
+if (!empty($_GET['success'])) $flash    = $_GET['success'] === 'gl' ? (string)($_GET['msg'] ?? 'Done.') : ($successMap[$_GET['success']] ?? 'Done.');
 if (!empty($_GET['error']))   $flashErr = htmlspecialchars(urldecode($_GET['error']));
 
 // Build JS data for edit modal
@@ -163,6 +169,70 @@ include __DIR__ . '/includes/sidebar.php';
         </div>
     </div>
     <?php endforeach; ?>
+</div>
+
+<!-- ── Automatic posting from billing ── -->
+<?php
+$glOn      = glEnabled($pdo);
+$glFrom    = glCutover($pdo);
+$glBalance = abs($glRecon['difference']) < 0.01;
+?>
+<div class="glass-card overflow-hidden">
+    <div class="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-slate-100 dark:border-slate-700/60">
+        <div class="flex items-center gap-3">
+            <span class="relative flex w-2.5 h-2.5">
+                <?php if ($glOn): ?><span class="absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-60 animate-ping"></span><?php endif; ?>
+                <span class="relative inline-flex w-2.5 h-2.5 rounded-full <?php echo $glOn ? 'bg-green-500' : 'bg-slate-400'; ?>"></span>
+            </span>
+            <div>
+                <h2 class="text-base font-black text-slate-900 dark:text-white">Automatic posting from billing</h2>
+                <p class="text-[11.5px] text-slate-400 font-medium">
+                    <?php if ($glOn): ?>
+                    Tenant invoices and receipts post to the ledger as they are saved<?php echo $glFrom ? ' — documents from ' . date('d M Y', strtotime($glFrom)) . ' on' : ''; ?>.
+                    <?php else: ?>
+                    Switched off — invoices and receipts are not reaching the ledger.
+                    <?php endif; ?>
+                </p>
+            </div>
+        </div>
+        <div class="flex gap-2">
+            <form action="actions/journal_actions.php" method="POST">
+                <input type="hidden" name="action" value="gl_sync">
+                <input type="hidden" name="_redirect" value="../accounts.php">
+                <button class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black uppercase tracking-widest hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">Sync now</button>
+            </form>
+            <?php if ($isAdmin): ?>
+            <button onclick="openModal('glRulesModal')" class="px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-black uppercase tracking-widest hover:opacity-90 transition-opacity">Posting rules</button>
+            <?php endif; ?>
+        </div>
+    </div>
+    <div class="grid grid-cols-2 lg:grid-cols-5 divide-x divide-y lg:divide-y-0 divide-slate-100 dark:divide-slate-800">
+        <?php foreach ([
+            ['Invoices posted', number_format($glRecon['invoices']), 'Dr Rent Receivable · Cr income'],
+            ['Receipts posted', number_format($glRecon['receipts']), 'Dr bank / cash · Cr Rent Receivable'],
+            ['Waiting to post', number_format($glRecon['pending']), $glRecon['pending'] ? 'press Sync now' : 'nothing outstanding'],
+            ['Receivable per ledger', $currency . ' ' . number_format($glRecon['ledger_ar'], 2), 'account ' . GL_RULES['receivable'][1] . ' or as mapped'],
+            ['Receivable per tenant accounts', $currency . ' ' . number_format($glRecon['billing_ar'], 2),
+                $glBalance ? 'agrees with the ledger' : 'differs by ' . $currency . ' ' . number_format($glRecon['difference'], 2)],
+        ] as $i => [$l, $v, $s]): ?>
+        <div class="px-5 py-4">
+            <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest"><?php echo $l; ?></p>
+            <p class="text-lg font-black text-slate-900 dark:text-white mt-0.5"><?php echo htmlspecialchars($v); ?></p>
+            <p class="text-[11px] font-medium <?php echo $i === 4 && !$glBalance ? 'text-orange-500' : 'text-slate-400'; ?>"><?php echo htmlspecialchars($s); ?></p>
+        </div>
+        <?php endforeach; ?>
+    </div>
+    <?php if (!$glBalance): ?>
+    <div class="px-6 py-3 text-[12px] text-orange-600 dark:text-orange-400 bg-orange-50/60 dark:bg-orange-900/10 border-t border-orange-100 dark:border-orange-900/30">
+        The two receivable figures differ. Usually this is a manual journal posted to the receivable account, documents still waiting to post,
+        or invoices marked paid without a receipt being recorded. Sync first; anything left is worth reviewing in Journal Entries.
+    </div>
+    <?php endif; ?>
+    <?php if ($glRun['errors']): ?>
+    <div class="px-6 py-3 text-[12px] text-red-600 bg-red-50/60 dark:bg-red-900/10 border-t border-red-100 dark:border-red-900/30">
+        <?php echo (int)$glRun['errors']; ?> document(s) could not be posted — the server error log has the details.
+    </div>
+    <?php endif; ?>
 </div>
 
 <!-- ── Account sections by type ── -->
@@ -375,6 +445,67 @@ include __DIR__ . '/includes/sidebar.php';
         </form>
     </div>
 </div>
+
+<?php if ($isAdmin): ?>
+<!-- ════════════════════════════════════════════════════════════════════ -->
+<!-- POSTING RULES MODAL                                                 -->
+<!-- ════════════════════════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="glRulesModal" style="display:none;" onclick="if(event.target===this)closeModal('glRulesModal')">
+    <div class="modal-card" style="max-width:640px" onclick="event.stopPropagation()">
+        <button onclick="closeModal('glRulesModal')" class="absolute top-5 right-5 text-slate-400 hover:text-slate-600">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+        <h2 class="text-xl font-black text-slate-900 dark:text-white">Posting rules</h2>
+        <p class="text-slate-400 text-sm font-medium mb-5">
+            Which account each part of billing posts to. Changes apply to documents posted from now on; documents already posted keep their accounts.
+            Money received posts to the ledger account linked to the bank account it was banked into (set in Bank Accounts), or to the account below if none is linked.
+        </p>
+        <form action="actions/journal_actions.php" method="POST" class="space-y-4">
+            <input type="hidden" name="action" value="gl_save_settings">
+            <input type="hidden" name="_redirect" value="../accounts.php">
+
+            <div class="space-y-2.5 max-h-[46vh] overflow-y-auto pr-1">
+                <?php
+                $activeAccounts = array_filter($accounts, fn($a) => $a['is_active']);
+                foreach (GL_RULES as $rule => [$label, $code, $defName, $defType]):
+                    $current = glAccount($pdo, $rule);
+                ?>
+                <div class="grid grid-cols-5 gap-3 items-center">
+                    <label class="col-span-2 text-[12.5px] font-bold text-slate-700 dark:text-slate-200"><?php echo htmlspecialchars($label); ?></label>
+                    <select name="map[<?php echo $rule; ?>]" class="form-input col-span-3">
+                        <?php foreach ($typeOrder as $t): ?>
+                        <optgroup label="<?php echo $t; ?>">
+                            <?php foreach ($activeAccounts as $a): if ($a['type'] !== $t) continue; ?>
+                            <option value="<?php echo htmlspecialchars($a['id']); ?>" <?php echo $a['id'] === $current ? 'selected' : ''; ?>>
+                                <?php echo htmlspecialchars($a['code'] . ' — ' . $a['name']); ?>
+                            </option>
+                            <?php endforeach; ?>
+                        </optgroup>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <?php endforeach; ?>
+            </div>
+
+            <div class="grid grid-cols-2 gap-4 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <div class="space-y-1.5">
+                    <label class="text-[10px] font-black text-slate-500 uppercase tracking-widest px-1">Post documents dated from</label>
+                    <input type="date" name="post_from" value="<?php echo htmlspecialchars(glCutover($pdo)); ?>" class="form-input">
+                    <p class="text-[10.5px] text-slate-400 px-1">Leave empty to post all history. Set a date if earlier rent was already journalled by hand, so it is not counted twice.</p>
+                </div>
+                <label class="flex items-start gap-2.5 pt-6 cursor-pointer">
+                    <input type="checkbox" name="auto_post" value="1" <?php echo glEnabled($pdo) ? 'checked' : ''; ?> class="w-4 h-4 mt-0.5 accent-green-500">
+                    <span class="text-[12.5px] text-slate-700 dark:text-slate-200"><b>Post automatically</b><br><span class="text-slate-400">Invoices and receipts post as they are saved.</span></span>
+                </label>
+            </div>
+
+            <button type="submit" class="w-full py-3.5 bg-slate-900 dark:bg-white hover:opacity-90 text-white dark:text-slate-900 font-black rounded-xl transition-all">
+                Save rules &amp; sync
+            </button>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
 
 <script>
 const accData = <?php echo json_encode($accData, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;

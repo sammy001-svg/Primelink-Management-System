@@ -12,9 +12,11 @@ require_once __DIR__ . '/../includes/notify.php';
 require_once __DIR__ . '/../includes/settings.php';
 require_once __DIR__ . '/../includes/bank_accounts.php';
 require_once __DIR__ . '/../includes/corrections.php';
+require_once __DIR__ . '/../includes/gl_posting.php';
 
 ensureTransactionColumns($pdo);
 ensureBankAccountSchema($pdo);
+ensureGlSchema($pdo);   // before any transaction: table changes would commit it
 
 $currency = getSetting($pdo, 'currency_symbol', 'KSh');
 
@@ -89,9 +91,13 @@ if ($action === 'record_payment') {
         }
         $pdo->prepare("UPDATE invoices SET status = ? WHERE id = ?")->execute([$newStatus, $invoiceId]);
 
+        // 5. Post to the general ledger in the same transaction: the receipt and
+        //    its journal are saved together or not at all
+        glSync($pdo, 'receipt', $txId);
+
         $pdo->commit();
 
-        // 5. Notify tenant
+        // 6. Notify tenant
         $tRow = $pdo->prepare("SELECT user_id FROM tenants WHERE id = ?");
         $tRow->execute([$tenantId]);
         $tUid = $tRow->fetchColumn();
@@ -110,9 +116,10 @@ if ($action === 'record_payment') {
             . ($reference ? " (Ref: {$reference})" : '') . " — invoice now {$newStatus}");
 
         header('Location: ' . $redirect . '?success=payment_recorded');
-    } catch (PDOException $e) {
+    } catch (Throwable $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
-        header('Location: ' . $redirect . '?error=' . urlencode($e->getMessage()));
+        error_log('record_payment: ' . $e->getMessage());
+        header('Location: ' . $redirect . '?error=' . urlencode('The payment was not saved: ' . $e->getMessage()));
     }
     exit();
 }
@@ -181,10 +188,13 @@ if ($action === 'create_invoice') {
         try { $pdo->exec("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS notes TEXT NULL"); } catch (PDOException $e) {}
 
         $invId = generateUUID();
+        $pdo->beginTransaction();
         $pdo->prepare("
             INSERT INTO invoices (id, tenant_id, lease_id, invoice_type, amount, due_date, status, notes, created_at)
             VALUES (?, ?, ?, ?, ?, ?, 'Unpaid', ?, NOW())
         ")->execute([$invId, $tenantId, $leaseId, $type, $amount, $dueDate, $notes ?: null]);
+        glSync($pdo, 'invoice', $invId);   // the charge reaches the ledger with the invoice
+        $pdo->commit();
 
         // Notify tenant
         $tRow = $pdo->prepare("SELECT user_id, full_name FROM tenants WHERE id = ?");
@@ -203,7 +213,8 @@ if ($action === 'create_invoice') {
             "{$type} invoice of {$currency} " . number_format($amount) . " for tenant {$tenantId}");
 
         header('Location: ' . $redirect . '?success=invoice_created');
-    } catch (PDOException $e) {
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
         header('Location: ' . $redirect . '?error=' . urlencode($e->getMessage()));
     }
     exit();

@@ -10,6 +10,8 @@ requireRole(['admin', 'staff']);
 require_once __DIR__ . '/../includes/settings.php';
 require_once __DIR__ . '/../includes/notify.php';
 require_once __DIR__ . '/../includes/audit.php';
+require_once __DIR__ . '/../includes/gl_posting.php';
+glCatchUpOnExit($pdo);   // penalty invoices are posted to the ledger when the request finishes
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: ../late_penalties.php');
