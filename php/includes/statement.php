@@ -61,24 +61,83 @@ function stmtPercent(float $rate): string {
    PERIODS
    ═══════════════════════════════════════════════════════════════════════ */
 
-/** Period choices offered on every statement screen, key => label. */
+/** "Q3 2026 (Jul – Sep)" */
+function statementQuarterLabel(int $year, int $quarter): string {
+    $m1 = ($quarter - 1) * 3 + 1;
+    return 'Q' . $quarter . ' ' . $year . ' (' . date('M', mktime(0, 0, 0, $m1, 1, $year)) . ' – '
+         . date('M', mktime(0, 0, 0, $m1 + 2, 1, $year)) . ')';
+}
+
+/**
+ * The periods a statement can be run for, grouped for the picker, newest
+ * first: each month (m:YYYY-MM), quarter (q:YYYY-Qn) and year (y:YYYY), plus
+ * all time and a custom range.
+ */
+function statementPeriodGroups(int $months = 24, int $quarters = 8, int $years = 6): array {
+    $groups = ['Monthly' => [], 'Quarterly' => [], 'Annually' => [], 'Other' => ['all' => 'All time', 'custom' => 'Custom range']];
+
+    $first = strtotime(date('Y-m-01'));
+    for ($i = 0; $i < $months; $i++) {
+        $t = strtotime("-{$i} months", $first);
+        $groups['Monthly']['m:' . date('Y-m', $t)] = date('F Y', $t);
+    }
+
+    $y = (int)date('Y');
+    $q = (int)ceil((int)date('n') / 3);
+    for ($i = 0; $i < $quarters; $i++) {
+        $groups['Quarterly'][sprintf('q:%04d-Q%d', $y, $q)] = statementQuarterLabel($y, $q);
+        if (--$q === 0) { $q = 4; $y--; }
+    }
+
+    for ($i = 0; $i < $years; $i++) {
+        $yy = (int)date('Y') - $i;
+        $groups['Annually']['y:' . $yy] = 'Year ' . $yy;
+    }
+    return $groups;
+}
+
+/** Every period choice as one key => label list (the older shortcuts are still understood). */
 function statementPeriodOptions(): array {
-    return [
-        'all'        => 'All time',
+    $flat = [];
+    foreach (statementPeriodGroups() as $opts) $flat += $opts;
+    return $flat + [
         'this_month' => date('F Y'),
         'last_month' => date('F Y', strtotime('first day of last month')),
         'last_3m'    => 'Last 3 months',
         'this_year'  => 'Year ' . date('Y'),
-        'custom'     => 'Custom range',
     ];
+}
+
+/** Is this a period a statement can be run for? */
+function statementPeriodValid(string $key): bool {
+    return in_array($key, ['all', 'custom', 'this_month', 'last_month', 'last_3m', 'this_year'], true)
+        || (bool)preg_match('/^(m:\d{4}-(0[1-9]|1[0-2])|q:\d{4}-Q[1-4]|y:\d{4})$/', $key);
 }
 
 /**
  * Resolve a period key to [from, to, label]. 'from' is null for "all time".
- * A custom range with the dates the wrong way round is put the right way.
+ * A period still running ends today rather than in the future. A custom
+ * range with the dates the wrong way round is put the right way.
  */
 function statementPeriod(string $key, ?string $customFrom = null, ?string $customTo = null): array {
     $today = date('Y-m-d');
+    $cap   = fn(string $from, string $to) => ($to > $today && $from <= $today) ? $today : $to;
+
+    if (preg_match('/^m:(\d{4})-(0[1-9]|1[0-2])$/', $key, $m)) {
+        $from = "{$m[1]}-{$m[2]}-01";
+        return [$from, $cap($from, date('Y-m-t', strtotime($from))), date('F Y', strtotime($from))];
+    }
+    if (preg_match('/^q:(\d{4})-Q([1-4])$/', $key, $m)) {
+        $y = (int)$m[1]; $q = (int)$m[2];
+        $from = sprintf('%04d-%02d-01', $y, ($q - 1) * 3 + 1);
+        $to   = date('Y-m-t', strtotime(sprintf('%04d-%02d-01', $y, $q * 3)));
+        return [$from, $cap($from, $to), statementQuarterLabel($y, $q)];
+    }
+    if (preg_match('/^y:(\d{4})$/', $key, $m)) {
+        $from = "{$m[1]}-01-01";
+        return [$from, $cap($from, "{$m[1]}-12-31"), 'Year ' . $m[1]];
+    }
+
     switch ($key) {
         case 'this_month':
             return [date('Y-m-01'), $today, date('F Y')];

@@ -380,8 +380,21 @@ function statementToolbar(array $o): string {
 
     <select name="<?php echo sdEsc($n['period']); ?>" class="field-input" style="width:auto;min-width:150px"
             onchange="var c=this.value==='custom';this.form.querySelectorAll('.sdt-custom').forEach(function(e){e.style.display=c?'':'none'});if(!c)this.form.submit();">
-        <?php foreach (statementPeriodOptions() as $k => $label): ?>
-        <option value="<?php echo sdEsc($k); ?>" <?php echo $period === $k ? 'selected' : ''; ?>><?php echo sdEsc($label); ?></option>
+        <?php
+        $groups = statementPeriodGroups();
+        $listed = false;
+        foreach ($groups as $opts) if (isset($opts[$period])) $listed = true;
+        if (!$listed):   // an older shortcut, or a period further back than the list goes
+            [, , $currentLabel] = statementPeriod($period, $o['from'] ?? null, $o['to'] ?? null);
+        ?>
+        <option value="<?php echo sdEsc($period); ?>" selected><?php echo sdEsc($currentLabel); ?></option>
+        <?php endif; ?>
+        <?php foreach ($groups as $groupLabel => $opts): ?>
+        <optgroup label="<?php echo sdEsc($groupLabel); ?>">
+            <?php foreach ($opts as $k => $label): ?>
+            <option value="<?php echo sdEsc($k); ?>" <?php echo $period === $k ? 'selected' : ''; ?>><?php echo sdEsc($label); ?></option>
+            <?php endforeach; ?>
+        </optgroup>
         <?php endforeach; ?>
     </select>
 

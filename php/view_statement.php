@@ -52,7 +52,7 @@ if ($tenantId === '') {
 
 // ── Period ───────────────────────────────────────────────────────────
 $period = (string)($_GET['period'] ?? 'all');
-if (!array_key_exists($period, statementPeriodOptions())) $period = 'all';
+if (!statementPeriodValid($period)) $period = 'all';
 $customFrom = (string)($_GET['from'] ?? '');
 $customTo   = (string)($_GET['to'] ?? '');
 [$dateFrom, $dateTo, $periodLabel] = statementPeriod($period, $customFrom, $customTo);

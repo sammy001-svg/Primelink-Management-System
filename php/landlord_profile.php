@@ -214,7 +214,7 @@ require_once __DIR__ . '/includes/landlord_schedule.php';
 $stmtView   = ($_GET['stmt_view'] ?? 'monthly') === 'ledger' ? 'ledger' : 'monthly';
 $stmtMonth  = scheduleMonth($_GET['stmt_month'] ?? '');
 $stmtPeriod = (string)($_GET['stmt_period'] ?? 'this_year');
-if (!array_key_exists($stmtPeriod, statementPeriodOptions())) $stmtPeriod = 'this_year';
+if (!statementPeriodValid($stmtPeriod)) $stmtPeriod = 'this_year';
 $stmtFromIn = (string)($_GET['stmt_from'] ?? '');
 $stmtToIn   = (string)($_GET['stmt_to'] ?? '');
 [$stmtFrom, $stmtTo, $stmtLabel] = statementPeriod($stmtPeriod, $stmtFromIn, $stmtToIn);

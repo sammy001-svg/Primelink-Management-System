@@ -837,7 +837,7 @@ include __DIR__ . '/includes/sidebar.php';
     <div id="content-statement" class="tab-content <?php echo $activeTab !== 'statement' ? 'hidden' : ''; ?>">
         <?php
         $stmtPeriod = (string)($_GET['stmt_period'] ?? 'all');
-        if (!array_key_exists($stmtPeriod, statementPeriodOptions())) $stmtPeriod = 'all';
+        if (!statementPeriodValid($stmtPeriod)) $stmtPeriod = 'all';
         $stmtFromIn = (string)($_GET['stmt_from'] ?? '');
         $stmtToIn   = (string)($_GET['stmt_to'] ?? '');
         [$stmtFrom, $stmtTo, $stmtLabel] = statementPeriod($stmtPeriod, $stmtFromIn, $stmtToIn);

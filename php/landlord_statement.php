@@ -95,7 +95,7 @@ if ($view === 'monthly') {
 $doc = null;
 if ($view === 'ledger') {
     $period = (string)($_GET['period'] ?? 'this_year');
-    if (!array_key_exists($period, statementPeriodOptions())) $period = 'this_year';
+    if (!statementPeriodValid($period)) $period = 'this_year';
     $customFrom = (string)($_GET['from'] ?? '');
     $customTo   = (string)($_GET['to'] ?? '');
     [$dateFrom, $dateTo, $periodLabel] = statementPeriod($period, $customFrom, $customTo);

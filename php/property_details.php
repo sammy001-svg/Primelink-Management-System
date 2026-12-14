@@ -172,7 +172,7 @@ for ($i = 5; $i >= 0; $i--) {
 // ── Statement tab: the property's income account, as the owner receives it ──
 require_once __DIR__ . '/includes/statement_doc.php';
 $stmtPeriod = (string)($_GET['stmt_period'] ?? 'this_year');
-if (!array_key_exists($stmtPeriod, statementPeriodOptions())) $stmtPeriod = 'this_year';
+if (!statementPeriodValid($stmtPeriod)) $stmtPeriod = 'this_year';
 $stmtFromIn = (string)($_GET['stmt_from'] ?? '');
 $stmtToIn   = (string)($_GET['stmt_to'] ?? '');
 [$stmtFrom, $stmtTo, $stmtLabel] = statementPeriod($stmtPeriod, $stmtFromIn, $stmtToIn);
