@@ -212,14 +212,16 @@ if ($action === 'edit_payment') {
 
     if (strtotime($txDate) > time()) $fail('A receipt cannot be dated in the future.');
 
-    $validMethods = ['Cash', 'M-Pesa', 'Bank Transfer', 'Cheque', 'Other'];
+    $validMethods = ['Cash', 'M-Pesa', 'Bank Transfer', 'Cheque', 'Other', PAID_TO_LANDLORD];
     if (!in_array($method, $validMethods, true)) $method = $old['payment_method'] ?: 'Cash';
 
     // Moving a payment between collection accounts shifts both balances, so it
-    // is tracked as a correction like any other field.
+    // is tracked as a correction like any other field. Money paid straight to
+    // the landlord never reached one of our accounts.
+    $paidDirect   = stripos($method, 'landlord') !== false;
     $bankAccounts = getBankAccounts($pdo);
-    $newBank      = getBankAccount($pdo, $bankAccId);
-    if ($bankAccounts && !$newBank) $fail('Choose the account this payment was deposited into.');
+    $newBank      = $paidDirect ? null : getBankAccount($pdo, $bankAccId);
+    if ($bankAccounts && !$newBank && !$paidDirect) $fail('Choose the account this payment was deposited into.');
 
     $oldBank         = getBankAccount($pdo, $old['bank_account_id'] ?? null);
     $newBankId       = $newBank['id'] ?? null;

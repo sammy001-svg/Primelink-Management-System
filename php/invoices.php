@@ -560,12 +560,14 @@ $typeColors = [
 
             <div>
                 <label class="form-label text-xs uppercase tracking-widest font-black text-slate-400">Payment Method</label>
-                <select name="payment_method" id="pm_method" class="form-input" onchange="pmSyncAccount(this.value)">
+                <?php echo paidToLandlordScript(); ?>
+                <select name="payment_method" id="pm_method" class="form-input" onchange="pmSyncAccount(this.value); plLandlordMethod(this, 'pm_bank_account')">
                     <option value="Cash">Cash</option>
                     <option value="M-Pesa">M-Pesa</option>
                     <option value="Bank Transfer">Bank Transfer</option>
                     <option value="Cheque">Cheque</option>
                     <option value="Other">Other</option>
+                    <option value="<?php echo PAID_TO_LANDLORD; ?>"><?php echo PAID_TO_LANDLORD; ?> (direct)</option>
                 </select>
             </div>
 

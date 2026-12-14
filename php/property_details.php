@@ -179,6 +179,7 @@ $stmtToIn   = (string)($_GET['stmt_to'] ?? '');
 $stmtDoc = landlordStatementDoc($pdo, null, (string)$propertyId, $stmtFrom, $stmtTo);
 $stmtPrintUrl = 'landlord_statement.php?' . http_build_query(array_filter([
     'property_id' => $propertyId,
+    'view'        => 'ledger',
     'period'      => $stmtPeriod,
     'from'        => $stmtPeriod === 'custom' ? $stmtFromIn : null,
     'to'          => $stmtPeriod === 'custom' ? $stmtToIn : null,
@@ -743,9 +744,15 @@ $tabs = [
 
     <!-- Period + print -->
     <div class="flex flex-wrap items-center justify-between gap-3">
-        <p class="text-xs text-slate-500 dark:text-slate-400 font-medium">
-            Property statement &middot; <?php echo htmlspecialchars($stmtLabel); ?>
-        </p>
+        <div class="flex flex-wrap items-center gap-3">
+            <p class="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                Property account history &middot; <?php echo htmlspecialchars($stmtLabel); ?>
+            </p>
+            <?php if (!empty($property['landlord_id'])): ?>
+            <a href="landlord_statement.php?<?php echo htmlspecialchars(http_build_query(['property_id' => $propertyId, 'view' => 'monthly'])); ?>"
+               class="btn-ghost">Monthly statement (PDF / Excel) →</a>
+            <?php endif; ?>
+        </div>
         <?php echo statementToolbar([
             'action'    => 'property_details.php',
             'hidden'    => ['id' => $propertyId, 'tab' => 'statement'],

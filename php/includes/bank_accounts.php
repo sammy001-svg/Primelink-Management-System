@@ -20,6 +20,37 @@ const BANK_ACCOUNT_TYPES = ['Bank', 'M-Pesa Paybill', 'M-Pesa Till', 'Cash', 'Ot
 /** Payment methods that can be defaulted to an account. */
 const BANK_PAYMENT_METHODS = ['Cash', 'M-Pesa', 'Bank Transfer', 'Cheque', 'Other'];
 
+/**
+ * A tenant who pays the landlord directly. The money never reaches one of our
+ * accounts, so no "deposited to" account is asked for; landlord statements
+ * count it and then take it off what we owe the landlord.
+ */
+const PAID_TO_LANDLORD = 'Paid to Landlord';
+
+/**
+ * Script for payment forms: picking "Paid to Landlord" greys out the
+ * deposited-to account, which then is not required. Printed once per page.
+ * Use: onchange="plLandlordMethod(this, 'id-of-account-select')".
+ */
+function paidToLandlordScript(): string {
+    static $done = false;
+    if ($done) return '';
+    $done = true;
+    return <<<'JS'
+<script>
+function plLandlordMethod(sel, bankId) {
+    var bank = document.getElementById(bankId);
+    if (!bank) return;
+    var direct = /landlord/i.test(sel.value || '');
+    bank.required = !direct;
+    bank.disabled = direct;
+    var wrap = bank.parentElement;
+    if (wrap) wrap.style.opacity = direct ? '0.45' : '';
+}
+</script>
+JS;
+}
+
 /* ═══════════════════════════════════════════════════════════════════════
    SCHEMA
    ═══════════════════════════════════════════════════════════════════════ */

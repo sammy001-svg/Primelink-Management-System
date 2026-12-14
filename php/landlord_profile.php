@@ -209,15 +209,30 @@ $stmt->execute([$landlordId]);
 $advances = $stmt->fetchAll();
 
 // ── Statement: the landlord's account with us, as they receive it ─────
-require_once __DIR__ . '/includes/statement_doc.php';
+// Built on every load: the tabs switch in the browser.
+require_once __DIR__ . '/includes/landlord_schedule.php';
+$stmtView   = ($_GET['stmt_view'] ?? 'monthly') === 'ledger' ? 'ledger' : 'monthly';
+$stmtMonth  = scheduleMonth($_GET['stmt_month'] ?? '');
 $stmtPeriod = (string)($_GET['stmt_period'] ?? 'this_year');
 if (!array_key_exists($stmtPeriod, statementPeriodOptions())) $stmtPeriod = 'this_year';
 $stmtFromIn = (string)($_GET['stmt_from'] ?? '');
 $stmtToIn   = (string)($_GET['stmt_to'] ?? '');
 [$stmtFrom, $stmtTo, $stmtLabel] = statementPeriod($stmtPeriod, $stmtFromIn, $stmtToIn);
-$stmtDoc = landlordStatementDoc($pdo, $landlordId, null, $stmtFrom, $stmtTo);   // tabs switch in the browser
+
+$stmtDoc   = null;
+$stmtSched = null;
+if ($stmtView === 'monthly') {
+    $stmtMe    = getCurrentUser($pdo);
+    $stmtSched = landlordMonthlyStatement($pdo, $landlordId, null, $stmtMonth, stmtOneLine($stmtMe['full_name'] ?? ''));
+} else {
+    $stmtDoc = landlordStatementDoc($pdo, $landlordId, null, $stmtFrom, $stmtTo);
+}
+$stmtTabUrl = fn(array $q) => 'landlord_profile.php?' . http_build_query(['id' => $landlordId, 'tab' => 'statement'] + $q);
+$stmtDlUrl  = fn(string $fmt) => 'landlord_statement.php?' . http_build_query(
+    ['landlord_id' => $landlordId, 'view' => 'monthly', 'month' => $stmtMonth, 'format' => $fmt]);
 $stmtPrintUrl = 'landlord_statement.php?' . http_build_query(array_filter([
     'landlord_id' => $landlordId,
+    'view'        => 'ledger',
     'period'      => $stmtPeriod,
     'from'        => $stmtPeriod === 'custom' ? $stmtFromIn : null,
     'to'          => $stmtPeriod === 'custom' ? $stmtToIn : null,
@@ -648,21 +663,54 @@ include __DIR__ . '/includes/sidebar.php';
     <!-- ════════════════════════════════════════════════════════════ -->
     <div id="tab_statement" class="space-y-5 <?php echo $tab !== 'statement' ? 'hidden' : ''; ?>">
 
-        <!-- Period + print -->
+        <!-- Which statement, which period, downloads -->
         <div class="flex flex-wrap items-center justify-between gap-3">
-            <p class="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                Statement as the landlord receives it &middot; <?php echo htmlspecialchars($stmtLabel); ?>
-            </p>
+            <div class="flex gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
+                <?php foreach (['monthly' => 'Monthly statement', 'ledger' => 'Account history'] as $vk => $vl): ?>
+                <a href="<?php echo htmlspecialchars($stmtTabUrl(['stmt_view' => $vk])); ?>"
+                   class="px-4 py-2 rounded-lg text-xs font-black transition-all <?php echo $stmtView === $vk ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm' : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'; ?>">
+                    <?php echo $vl; ?>
+                </a>
+                <?php endforeach; ?>
+            </div>
+
+            <?php if ($stmtView === 'monthly'): ?>
+            <form method="GET" action="landlord_profile.php" class="flex flex-wrap items-center gap-2">
+                <input type="hidden" name="id" value="<?php echo htmlspecialchars($landlordId); ?>">
+                <input type="hidden" name="tab" value="statement">
+                <input type="hidden" name="stmt_view" value="monthly">
+                <select name="stmt_month" class="field-input" style="width:auto;min-width:150px" onchange="this.form.submit()" aria-label="Month">
+                    <?php foreach (scheduleMonthOptions() as $mk => $ml): ?>
+                    <option value="<?php echo $mk; ?>" <?php echo $mk === $stmtMonth ? 'selected' : ''; ?>><?php echo $ml; ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <a href="<?php echo htmlspecialchars($stmtDlUrl('pdf')); ?>" class="btn-primary">Download PDF</a>
+                <a href="<?php echo htmlspecialchars($stmtDlUrl('xlsx')); ?>" class="btn-ghost">Download Excel</a>
+            </form>
+            <?php else: ?>
             <?php echo statementToolbar([
                 'action'    => 'landlord_profile.php',
-                'hidden'    => ['id' => $landlordId, 'tab' => 'statement'],
+                'hidden'    => ['id' => $landlordId, 'tab' => 'statement', 'stmt_view' => 'ledger'],
                 'names'     => ['period' => 'stmt_period', 'from' => 'stmt_from', 'to' => 'stmt_to'],
                 'period'    => $stmtPeriod,
                 'from'      => $stmtFromIn,
                 'to'        => $stmtToIn,
                 'print_url' => $stmtPrintUrl,
             ]); ?>
+            <?php endif; ?>
         </div>
+
+        <?php if ($stmtView === 'monthly' && $stmtSched): ?>
+        <?php if (isset($_GET['saved'])): ?>
+        <div class="glass-card px-4 py-3 text-sm font-bold text-emerald-600">Remarks saved.</div>
+        <?php endif; ?>
+        <div class="ls-paper">
+            <?php echo renderLandlordSchedule($stmtSched, [
+                'editable' => true,
+                'redirect' => $stmtTabUrl(['stmt_view' => 'monthly', 'stmt_month' => $stmtMonth]),
+            ]); ?>
+        </div>
+        <?php endif; ?>
 
         <?php if ($stmtDoc):
             $stmtTotals = $stmtDoc['data']['ledger']['totals'];
@@ -676,12 +724,13 @@ include __DIR__ . '/includes/sidebar.php';
             </div>
             <div class="glass-card p-4 border-l-[3px] border-orange-400">
                 <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Fees &amp; Costs</p>
-                <p class="text-xl font-black text-orange-500 mt-1"><?php echo $currency; ?> <?php echo number_format(-($stmtTotals['fees'] + $stmtTotals['repairs'] + $stmtTotals['expenses']), 2); ?></p>
-                <p class="text-[10px] text-slate-400"><?php echo htmlspecialchars($feeDisplay ?? ''); ?> fee, repairs, expenses</p>
+                <p class="text-xl font-black text-orange-500 mt-1"><?php echo $currency; ?> <?php echo number_format(-($stmtTotals['fees'] + $stmtTotals['letting'] + $stmtTotals['repairs'] + $stmtTotals['expenses']), 2); ?></p>
+                <p class="text-[10px] text-slate-400"><?php echo htmlspecialchars($feeDisplay ?? ''); ?> commission, letting fees, repairs, expenses</p>
             </div>
             <div class="glass-card p-4 border-l-[3px] border-blue-500">
-                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Advances &amp; Payouts</p>
-                <p class="text-xl font-black text-blue-600 mt-1"><?php echo $currency; ?> <?php echo number_format(-($stmtTotals['advances'] + $stmtTotals['payouts']), 2); ?></p>
+                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Paid to Landlord</p>
+                <p class="text-xl font-black text-blue-600 mt-1"><?php echo $currency; ?> <?php echo number_format(-($stmtTotals['direct'] + $stmtTotals['advances'] + $stmtTotals['payouts']), 2); ?></p>
+                <p class="text-[10px] text-slate-400">remittances, advances &amp; direct payments</p>
             </div>
             <div class="glass-card p-4 border-l-[3px] <?php echo $stmtClose < -0.009 ? 'border-red-400' : 'border-slate-900 dark:border-white'; ?>">
                 <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Balance Payable</p>

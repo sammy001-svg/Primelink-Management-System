@@ -271,8 +271,9 @@ $currency    = getSetting($pdo, 'currency_symbol', 'KSh');
                 </div>
                 <div>
                     <label style="display:block;font-size:10px;font-weight:900;color:#94a3b8;text-transform:uppercase;letter-spacing:.1em;margin-bottom:.4rem;">Payment Method</label>
-                    <select name="payment_method" style="width:100%;border:1.5px solid #e2e8f0;border-radius:.75rem;padding:.6rem .85rem;font-size:.85rem;font-weight:700;color:#0f172a;background:#fff;outline:none;">
-                        <?php foreach (['Cash','M-Pesa','Bank Transfer','Cheque','Other'] as $m): ?>
+                    <?php echo paidToLandlordScript(); ?>
+                    <select name="payment_method" id="vr_method" onchange="plLandlordMethod(this, 'vr_bank_account')" style="width:100%;border:1.5px solid #e2e8f0;border-radius:.75rem;padding:.6rem .85rem;font-size:.85rem;font-weight:700;color:#0f172a;background:#fff;outline:none;">
+                        <?php foreach (['Cash','M-Pesa','Bank Transfer','Cheque','Other', PAID_TO_LANDLORD] as $m): ?>
                         <option value="<?php echo $m; ?>" <?php echo ($payment['payment_method'] ?? '') === $m ? 'selected' : ''; ?>><?php echo $m; ?></option>
                         <?php endforeach; ?>
                     </select>
@@ -300,6 +301,7 @@ $currency    = getSetting($pdo, 'currency_symbol', 'KSh');
                 'label_class' => 'vr-label',
                 'class'       => 'vr-select',
             ]); ?>
+            <script>plLandlordMethod(document.getElementById('vr_method'), 'vr_bank_account');</script>
             <div>
                 <label style="display:block;font-size:10px;font-weight:900;color:#94a3b8;text-transform:uppercase;letter-spacing:.1em;margin-bottom:.4rem;">Notes</label>
                 <input type="text" name="description"

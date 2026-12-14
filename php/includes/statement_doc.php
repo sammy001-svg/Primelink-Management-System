@@ -570,25 +570,32 @@ function landlordStatementDoc(PDO $pdo, ?string $landlordId, ?string $propertyId
     }
 
     $balanceLabel = $isProp ? 'Net Income' : 'Balance Payable';
-    $footer = [['Brought forward', sdMoney($ledger['opening'])], ['Rent collected', sdMoney($t['collected'])],
-               ['Management fee', sdMoney($t['fees'])]];
-    if ($isProp) {
-        $footer[] = ['Repairs', sdMoney($t['repairs'])];
-        $footer[] = ['Expenses', sdMoney($t['expenses'])];
-    } else {
-        $footer[] = ['Repairs & expenses', sdMoney($t['repairs'] + $t['expenses'])];
-        $footer[] = ['Advances & payouts', sdMoney($t['advances'] + $t['payouts'])];
-    }
-    $footer[] = [$balanceLabel, $cur . ' ' . sdMoney($ledger['closing']), true];
+    $footer = [
+        ['Brought forward',           sdMoney($ledger['opening'])],
+        ['Collected',                 sdMoney($t['collected'])],
+        ['Commission & letting fees', sdMoney($t['fees'] + $t['letting'])],
+        ['Repairs & expenses',        sdMoney($t['repairs'] + $t['expenses'])],
+        [$isProp ? 'Paid direct to landlord' : 'Paid to landlord',
+                                      sdMoney($t['direct'] + ($isProp ? 0 : $t['advances'] + $t['payouts']))],
+        [$balanceLabel,               $cur . ' ' . sdMoney($ledger['closing']), true],
+    ];
 
-    $notes = ['Management fee: ' . $ledger['fee']['label'] . ', charged at the end of each month in which rent is received.'];
+    $policy = $ledger['policy'];
+    $notes  = ['Management commission: ' . $ledger['fee']['label'] . ', charged at the end of each month. '
+             . 'Electricity, water and service charges collected are passed on in full, without commission.'];
+    if ($policy['letting_rate'] > 0) {
+        $notes[] = 'Letting fee: ' . stmtPercent($policy['letting_rate']) . " of the first month's rent for each new tenant placed.";
+    }
+    $notes[] = $policy['remit_deposit']
+        ? 'Tenant deposits collected are passed on to the landlord.'
+        : 'Tenant deposits are held in trust by ' . $co['name'] . ' and are not included in the balance.';
     if ($isProp) {
-        $notes[] = 'Advances and payouts are made to the landlord, not to a property, so they appear on the landlord statement.';
+        $notes[] = 'Advances and remittances are made to the landlord, not to a property, so they appear on the landlord statement.';
         if ($ledger['fee']['type'] === 'fixed') {
             $notes[] = 'The fixed monthly management fee is charged on the landlord statement, not per property.';
         }
     } else {
-        $notes[] = 'Balance payable is rent collected on your behalf, less fees and costs paid for your properties, advances and payouts already made.';
+        $notes[] = 'Balance payable is money collected on your behalf, less commission, fees and costs paid for your properties, and less advances, remittances and payments tenants made to you directly.';
     }
     if ($ledger['closing'] < -0.009) {
         $notes[] = 'A negative balance is owed to ' . $co['name'] . ' and will be recovered from future collections.';

@@ -14,6 +14,7 @@ $pageTitle = "System Settings";
 $s = getSettings($pdo, [
     'company_name', 'company_email', 'company_phone', 'company_address', 'company_tagline', 'logo_url',
     'currency_symbol', 'invoice_prefix', 'receipt_prefix', 'invoice_due_days', 'invoice_footer', 'fiscal_year_start', 'management_fee_rate',
+    'letting_fee_rate', 'landlord_deposit_policy',
     'mpesa_shortcode', 'mpesa_consumer_key', 'mpesa_consumer_secret',
     'mpesa_passkey', 'mpesa_callback_url', 'mpesa_environment',
     'mail_driver', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass',
@@ -63,6 +64,8 @@ $defaults = [
     'penalty_amount'        => '500',
     'penalty_percentage'    => '5',
     'management_fee_rate'   => '10',
+    'letting_fee_rate'      => '50',
+    'landlord_deposit_policy' => 'held',
     'logo_url'              => '',
 ];
 
@@ -219,6 +222,24 @@ include __DIR__ . '/includes/sidebar.php';
                        value="<?php echo number_format((float)$s['management_fee_rate'], 2, '.', ''); ?>"
                        min="0" max="100" step="0.01" class="field-input" placeholder="10">
                 <p class="text-[10px] text-slate-400 px-2">Percentage deducted from landlord gross rent for payout calculations (e.g. 10 = 10%).</p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="space-y-2">
+                    <label class="field-label">Letting Fee (% of first month's rent)</label>
+                    <input type="number" name="letting_fee_rate"
+                           value="<?php echo number_format((float)$s['letting_fee_rate'], 2, '.', ''); ?>"
+                           min="0" max="100" step="0.01" class="field-input" placeholder="50">
+                    <p class="text-[10px] text-slate-400 px-2">Charged to the landlord when a new tenant is placed. Shown on landlord statements. 0 turns it off.</p>
+                </div>
+                <div class="space-y-2">
+                    <label class="field-label">Tenant Deposits</label>
+                    <select name="landlord_deposit_policy" class="field-input">
+                        <option value="held"  <?php echo $s['landlord_deposit_policy'] !== 'remit' ? 'selected' : ''; ?>>Held by the agency</option>
+                        <option value="remit" <?php echo $s['landlord_deposit_policy'] === 'remit' ? 'selected' : ''; ?>>Passed on to the landlord</option>
+                    </select>
+                    <p class="text-[10px] text-slate-400 px-2">Whether deposits collected count toward what landlord statements show as payable.</p>
+                </div>
             </div>
 
             <div class="space-y-2">

@@ -36,6 +36,8 @@ if ($action === 'save_invoice') {
         'invoice_footer'      => trim($_POST['invoice_footer']   ?? ''),
         'fiscal_year_start'   => (string)max(1, min(12, (int)($_POST['fiscal_year_start'] ?? 1))),
         'management_fee_rate' => (string)max(0, min(100, (float)($_POST['management_fee_rate'] ?? 10))),
+        'letting_fee_rate'    => (string)max(0, min(100, (float)($_POST['letting_fee_rate'] ?? 50))),
+        'landlord_deposit_policy' => ($_POST['landlord_deposit_policy'] ?? '') === 'remit' ? 'remit' : 'held',
     ]);
     echo json_encode(['success' => true, 'message' => 'Invoice settings saved.']);
     exit;

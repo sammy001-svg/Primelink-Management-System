@@ -358,11 +358,13 @@ include __DIR__ . '/includes/sidebar.php';
             <div class="grid grid-cols-2 gap-4">
                 <div class="space-y-2">
                     <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-2">Method</label>
-                    <select name="payment_method" class="w-full px-5 py-4 bg-slate-100 dark:bg-slate-800/50 border-none rounded-2xl text-sm font-bold focus:ring-2 focus:ring-accent-green/20 transition-all outline-none">
+                    <?php echo paidToLandlordScript(); ?>
+                    <select name="payment_method" onchange="plLandlordMethod(this, 'pay_bank_account')" class="w-full px-5 py-4 bg-slate-100 dark:bg-slate-800/50 border-none rounded-2xl text-sm font-bold focus:ring-2 focus:ring-accent-green/20 transition-all outline-none">
                         <option>Cash</option>
                         <option>Bank Transfer</option>
                         <option>M-Pesa (Reference)</option>
                         <option>Check</option>
+                        <option value="<?php echo PAID_TO_LANDLORD; ?>"><?php echo PAID_TO_LANDLORD; ?> (direct)</option>
                     </select>
                 </div>
                 <div class="space-y-2">

@@ -44,11 +44,13 @@ if ($action === 'record_payment') {
     }
 
     // Where the money landed. Required once collection accounts exist, so a
-    // payment can always be reconciled against a bank statement.
+    // payment can always be reconciled against a bank statement — except money
+    // the tenant paid straight to the landlord, which never reached us.
+    $paidDirect   = stripos((string)$method, 'landlord') !== false;
     $bankAccounts = getBankAccounts($pdo);
-    $bankAccount  = getBankAccount($pdo, $bankAccId);
+    $bankAccount  = $paidDirect ? null : getBankAccount($pdo, $bankAccId);
 
-    if ($bankAccounts && !$bankAccount) {
+    if ($bankAccounts && !$bankAccount && !$paidDirect) {
         header('Location: ' . $redirect . '?error=' . urlencode('Choose the account this payment was deposited into.'));
         exit();
     }

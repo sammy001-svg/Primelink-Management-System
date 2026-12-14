@@ -8,7 +8,8 @@
  *   • a landlord's account with us      landlordLedger()  (whole portfolio)
  *   • one property's income account     landlordLedger()  (property scope)
  *
- * Layout lives in statement_doc.php; this file only produces figures.
+ * Layout lives in statement_doc.php and landlord_schedule.php; this file only
+ * produces figures.
  *
  * A statement is a ledger, not a payment list: charges on one side, money
  * received on the other, and a running balance down the page. The piece that
@@ -49,6 +50,11 @@ function stmtOneLine(?string $s): string {
 /** The calendar day after a 'Y-m-d' date. */
 function stmtNextDay(string $d): string {
     return date('Y-m-d', strtotime($d . ' +1 day'));
+}
+
+/** "10%" from 10.0, "12.5%" from 12.5. */
+function stmtPercent(float $rate): string {
+    return rtrim(rtrim(number_format($rate, 2), '0'), '.') . '%';
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -363,8 +369,53 @@ function statementAgeing(PDO $pdo, string $tenantId, ?string $asAt = null): arra
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
-   LANDLORD / PROPERTY — THE LEDGER
+   LANDLORD — HOW THE MONEY IS SPLIT
    ═══════════════════════════════════════════════════════════════════════ */
+
+/** The columns a landlord statement groups money into, key => label. */
+function landlordCategories(): array {
+    return [
+        'rent'    => 'Rent',
+        'elec'    => 'Electricity',
+        'water'   => 'Water',
+        'service' => 'Service & other',
+        'deposit' => 'Deposit',
+    ];
+}
+
+/**
+ * Which column an invoice or payment type belongs in. Garbage, Wi-Fi,
+ * service charge, penalties and anything unrecognised are "service & other":
+ * remitted to the landlord in full, without commission.
+ */
+function landlordCategoryOf(?string $type): string {
+    $t = strtolower(trim((string)$type));
+    if ($t === '')                     return 'rent';
+    if (str_contains($t, 'deposit'))   return 'deposit';
+    if (str_contains($t, 'electric') || str_contains($t, 'power') || str_contains($t, 'kplc')) return 'elec';
+    if (str_contains($t, 'water'))     return 'water';
+    if (str_contains($t, 'rent'))      return 'rent';
+    return 'service';
+}
+
+/** A payment the tenant made straight to the landlord rather than to us. */
+function paidToLandlord(?string $method): bool {
+    return stripos((string)$method, 'landlord') !== false;
+}
+
+/**
+ * How the agency settles with landlords, from Settings → Invoice & Billing:
+ * the letting fee on a new tenancy, and whether tenant deposits are passed
+ * on to the landlord or held by the agency.
+ *
+ * @return array{letting_rate: float, remit_deposit: bool}
+ */
+function landlordPolicy(PDO $pdo): array {
+    return [
+        'letting_rate'  => max(0.0, min(100.0, (float)getSetting($pdo, 'letting_fee_rate', '50'))),
+        'remit_deposit' => getSetting($pdo, 'landlord_deposit_policy', 'held') === 'remit',
+    ];
+}
 
 /**
  * How a landlord pays for management: a percentage of rent collected, or a
@@ -390,28 +441,39 @@ function landlordFeeTerms(PDO $pdo, ?string $landlordId): array {
 
     $label = $type === 'fixed'
         ? getSetting($pdo, 'currency_symbol', 'KSh') . ' ' . number_format($rate, 2) . ' a month (fixed)'
-        : rtrim(rtrim(number_format($rate, 2), '0'), '.') . '% of rent collected';
+        : stmtPercent($rate) . ' of rent collected';
 
     return ['type' => $type, 'rate' => $rate, 'label' => $label];
 }
 
+/* ═══════════════════════════════════════════════════════════════════════
+   LANDLORD / PROPERTY — THE LEDGER
+   ═══════════════════════════════════════════════════════════════════════ */
+
 /**
- * The landlord's account with us: rent collected on their behalf, less our
- * management fee, repairs and expenses paid for their properties, advances
- * and payouts already made. The balance is what we hold for them.
+ * The landlord's account with us. Each month:
+ *
+ *   + rent, electricity, water and service charges collected
+ *   − commission on the rent collected (or the fixed monthly fee)
+ *   − letting fee on each new tenancy
+ *   − anything tenants paid straight to the landlord (counted, then taken off)
+ *   − repairs and property expenses we paid
+ *   − advances and remittances already made
+ *
+ * Deposits are held by the agency unless Settings say they are passed on.
+ * The balance is what we owe the landlord; the monthly statement's "balance
+ * carried forward" is this figure at month end.
  *
  * Give a property id to see one property alone. Advances and payouts are
  * made to the landlord rather than to a property, so a property statement
  * leaves them out and its balance is the property's net income.
  *
- * The deductions match the payout calculator (payouts.php), so a month that
- * has been paid out comes back to nil.
- *
- * Each row: kind, date, doc_no, narration, amount (+ for the landlord,
- * - against them), balance.
+ * Each row: kind, date, narration, amount (+ for the landlord, − against
+ * them), balance, plus unit/who/detail/ref where they apply.
  *
  * @return array{from: ?string, to: string, scope: string, opening: float,
- *               rows: array, closing: float, totals: array, fee: array}
+ *               rows: array, closing: float, totals: array, cats: array,
+ *               deposits_held: float, fee: array, policy: array}
  */
 function landlordLedger(PDO $pdo, ?string $landlordId, ?string $propertyId, ?string $from = null, ?string $to = null): array {
     ensureCorrectionSchema($pdo);
@@ -419,25 +481,32 @@ function landlordLedger(PDO $pdo, ?string $landlordId, ?string $propertyId, ?str
     $to       = $to ?: date('Y-m-d');
     $scope    = $propertyId ? 'property' : 'landlord';
     $fee      = landlordFeeTerms($pdo, $landlordId);
+    $policy   = landlordPolicy($pdo);
     $currency = getSetting($pdo, 'currency_symbol', 'KSh');
+    $labels   = landlordCategories();
 
     // Which properties are in scope
     [$scopeSql, $scopeArg] = $propertyId ? ['p.id = ?', $propertyId] : ['p.landlord_id = ?', (string)$landlordId];
 
-    $all = [];   // every entry up to $to; split into brought-forward and period below
+    $all          = [];   // every entry up to $to; split into brought-forward and period below
+    $rentByMonth  = [];
+    $activeMonths = [];
+    $depositsHeld = 0.0;
 
-    // ── Rent collected ────────────────────────────────────────────────
+    // ── Money collected ───────────────────────────────────────────────
     // A payment belongs to the unit of the lease it was paid against; when it
-    // names none, the invoice's lease, then the tenant's current lease.
-    $byMonth = [];
+    // names none, the invoice's lease, then the tenant's current lease. It is
+    // classed by the invoice it settled, or by its own type.
     try {
         $stmt = $pdo->prepare("
-            SELECT tr.*, t.full_name AS tenant_name, u.unit_number, p.title AS property_title
+            SELECT tr.*, iv.invoice_type AS inv_type, t.full_name AS tenant_name,
+                   u.unit_number, p.title AS property_title
             FROM transactions tr
+            LEFT JOIN invoices iv ON iv.id = tr.invoice_id
             JOIN tenants t ON t.id = tr.tenant_id
             JOIN leases l  ON l.id = COALESCE(
                     tr.lease_id,
-                    (SELECT i.lease_id FROM invoices i WHERE i.id = tr.invoice_id),
+                    iv.lease_id,
                     (SELECT l2.id FROM leases l2 WHERE l2.tenant_id = tr.tenant_id
                      ORDER BY (l2.status = 'Active') DESC, l2.start_date DESC LIMIT 1))
             JOIN units u      ON u.id = l.unit_id
@@ -450,31 +519,41 @@ function landlordLedger(PDO $pdo, ?string $landlordId, ?string $propertyId, ?str
 
         $byGroup = [];
         foreach ($stmt->fetchAll() as $r) {
-            $group  = trim((string)($r['payment_group'] ?? ''));
             $amount = round((float)$r['amount'], 2);
             $date   = substr((string)($r['transaction_date'] ?: $r['created_at']), 0, 10);
-            $type   = stmtOneLine($r['transaction_type'] ?? '') ?: 'Rent';
+            $cat    = landlordCategoryOf(($r['inv_type'] ?? '') ?: ($r['transaction_type'] ?? ''));
 
-            $byMonth[substr($date, 0, 7)] = ($byMonth[substr($date, 0, 7)] ?? 0) + $amount;
+            if ($cat === 'deposit' && !$policy['remit_deposit']) {
+                if (!$from || $date >= $from) $depositsHeld += $amount;
+                continue;   // held in trust by the agency, not the landlord's money yet
+            }
+
+            $ym = substr($date, 0, 7);
+            $activeMonths[$ym] = true;
+            if ($cat === 'rent') $rentByMonth[$ym] = ($rentByMonth[$ym] ?? 0) + $amount;
+
+            $direct = paidToLandlord($r['payment_method'] ?? '') ? $amount : 0.0;
+            $group  = trim((string)($r['payment_group'] ?? ''));
 
             if ($group !== '' && isset($byGroup[$group])) {
                 $i = $byGroup[$group];
-                $all[$i]['amount'] = round($all[$i]['amount'] + $amount, 2);
-                $all[$i]['types'][] = $type;
+                $all[$i]['amount']      = round($all[$i]['amount'] + $amount, 2);
+                $all[$i]['cats'][$cat]  = round(($all[$i]['cats'][$cat] ?? 0) + $amount, 2);
+                $all[$i]['direct']      = round($all[$i]['direct'] + $direct, 2);
                 continue;
             }
 
-            $where = 'Unit ' . stmtOneLine($r['unit_number'] ?? '')
-                   . ($scope === 'landlord' ? ', ' . stmtOneLine($r['property_title'] ?? '') : '');
-
+            $unit  = stmtOneLine($r['unit_number'] ?? '');
             $all[] = [
                 'kind'   => 'collection',
                 'date'   => $date,
                 'sort'   => (string)($r['created_at'] ?? ''),
                 'doc_no' => docNumber(DOC_RECEIPT, (string)$r['id'], (int)($r['revision_no'] ?? 0)),
                 'who'    => stmtOneLine($r['tenant_name'] ?? ''),
-                'where'  => $where,
-                'types'  => [$type],
+                'unit'   => $unit,
+                'where'  => 'Unit ' . $unit . ($scope === 'landlord' ? ', ' . stmtOneLine($r['property_title'] ?? '') : ''),
+                'cats'   => [$cat => $amount],
+                'direct' => $direct,
                 'amount' => $amount,
             ];
             if ($group !== '') $byGroup[$group] = array_key_last($all);
@@ -483,29 +562,92 @@ function landlordLedger(PDO $pdo, ?string $landlordId, ?string $propertyId, ?str
         error_log('statement: collections failed — ' . $e->getMessage());
     }
 
+    // A payment made straight to the landlord is counted (commission is
+    // earned on it) and then taken off again: the landlord already has it.
+    $directRows = [];
     foreach ($all as $i => $r) {
-        $all[$i]['narration'] = $r['doc_no'] . '. ' . implode(', ', array_unique($r['types']))
-            . ' received from ' . $r['who'] . ' — ' . $r['where'];
+        $what = implode(', ', array_map(fn($c) => $labels[$c], array_keys($r['cats'])));
+        $all[$i]['narration'] = $r['doc_no'] . '. ' . $what . ' received from ' . $r['who'] . ' — ' . $r['where']
+                              . ($r['direct'] > 0.009 ? ' (paid directly to landlord)' : '');
+        if ($r['direct'] > 0.009) {
+            $directRows[] = [
+                'kind' => 'direct', 'date' => $r['date'], 'sort' => $r['sort'], 'doc_no' => '',
+                'unit' => $r['unit'], 'who' => $r['who'],
+                'narration' => 'Paid directly to landlord by ' . $r['who'] . ' — ' . $r['where'] . ' (' . $r['doc_no'] . ')',
+                'amount' => -$r['direct'],
+            ];
+        }
     }
+    $all = array_merge($all, $directRows);
 
-    // ── Management fee, once a month on what was collected that month ──
+    // ── Commission, once a month on the rent collected that month ─────
     // A fixed fee is charged to the landlord, not split across properties.
-    ksort($byMonth);
-    foreach ($byMonth as $ym => $collected) {
+    ksort($activeMonths);
+    foreach (array_keys($activeMonths) as $ym) {
         $monthName = date('F Y', strtotime($ym . '-01'));
         if ($fee['type'] === 'fixed') {
             if ($scope === 'property') continue;
             $amount = $fee['rate'];
-            $text   = 'Management fee (fixed) — ' . $monthName;
+            $text   = 'Management commission (fixed) — ' . $monthName;
         } else {
-            $amount = round($collected * $fee['rate'] / 100, 2);
-            $text   = 'Management fee — ' . rtrim(rtrim(number_format($fee['rate'], 2), '0'), '.') . '% of '
-                    . $currency . ' ' . number_format($collected, 2) . ' collected in ' . $monthName;
+            $rent   = round($rentByMonth[$ym] ?? 0.0, 2);
+            $amount = round($rent * $fee['rate'] / 100, 2);
+            $text   = 'Management commission — ' . stmtPercent($fee['rate']) . ' of ' . $currency . ' '
+                    . number_format($rent, 2) . ' rent collected in ' . $monthName;
         }
         if ($amount <= 0) continue;
 
         $date  = min(date('Y-m-t', strtotime($ym . '-01')), $to);
         $all[] = ['kind' => 'fee', 'date' => $date, 'sort' => $date, 'doc_no' => '', 'narration' => $text, 'amount' => -$amount];
+    }
+
+    // ── Letting fee on each new tenancy ───────────────────────────────
+    // Renewals, and leases keyed in long after they began (tenants brought
+    // over when the system was set up), are not new lettings.
+    if ($policy['letting_rate'] > 0) {
+        try {
+            $stmt = $pdo->prepare("
+                SELECT l.*, u.unit_number, p.title AS property_title, t.full_name AS tenant_name
+                FROM leases l
+                JOIN units u        ON u.id = l.unit_id
+                JOIN properties p   ON p.id = u.property_id
+                LEFT JOIN tenants t ON t.id = l.tenant_id
+                WHERE {$scopeSql}
+                ORDER BY l.start_date, l.created_at
+            ");
+            $stmt->execute([$scopeArg]);
+
+            $seen = [];
+            foreach ($stmt->fetchAll() as $r) {
+                $pair    = $r['tenant_id'] . '|' . $r['unit_id'];
+                $renewal = isset($seen[$pair]) || !empty($r['parent_lease_id']);
+                $seen[$pair] = true;
+
+                $start = substr((string)$r['start_date'], 0, 10);
+                if ($renewal || $start === '' || $start > $to) continue;
+
+                $created = strtotime((string)($r['created_at'] ?? '')) ?: strtotime($start);
+                if (abs($created - strtotime($start)) > 45 * 86400) continue;
+
+                $rent   = round((float)$r['monthly_rent'], 2);
+                $amount = round($rent * $policy['letting_rate'] / 100, 2);
+                if ($amount <= 0) continue;
+
+                $unit = stmtOneLine($r['unit_number'] ?? '');
+                $who  = stmtOneLine($r['tenant_name'] ?? '');
+                $all[] = [
+                    'kind' => 'letting', 'date' => $start, 'sort' => (string)($r['created_at'] ?? $start), 'doc_no' => '',
+                    'unit' => $unit, 'who' => $who,
+                    'narration' => 'Letting fee — ' . stmtPercent($policy['letting_rate']) . " of first month's rent ("
+                                 . $currency . ' ' . number_format($rent, 2) . '), Unit ' . $unit
+                                 . ($scope === 'landlord' ? ', ' . stmtOneLine($r['property_title'] ?? '') : '')
+                                 . ($who !== '' ? ' — ' . $who : ''),
+                    'amount' => -$amount,
+                ];
+            }
+        } catch (PDOException $e) {
+            error_log('statement: letting fees failed — ' . $e->getMessage());
+        }
     }
 
     // ── Repairs paid on the landlord's behalf ─────────────────────────
@@ -575,12 +717,13 @@ function landlordLedger(PDO $pdo, ?string $landlordId, ?string $propertyId, ?str
                 if ($date > $to) continue;
                 $purpose = stmtOneLine($r['purpose'] ?? '');
                 $all[] = ['kind' => 'advance', 'date' => $date, 'sort' => (string)$r['requested_at'], 'doc_no' => '',
+                          'detail' => $purpose,
                           'narration' => 'Advance paid' . ($purpose !== '' ? ' — ' . $purpose : ''),
                           'amount' => -round((float)$r['amount'], 2)];
             }
         } catch (PDOException $e) {}
 
-        // ── Payouts ───────────────────────────────────────────────────
+        // ── Remittances ───────────────────────────────────────────────
         try {
             $stmt = $pdo->prepare("
                 SELECT * FROM landlord_payouts
@@ -596,15 +739,17 @@ function landlordLedger(PDO $pdo, ?string $landlordId, ?string $propertyId, ?str
                 $period = (!empty($r['period_month']) && !empty($r['period_year']))
                         ? date('F Y', mktime(0, 0, 0, (int)$r['period_month'], 1, (int)$r['period_year']))
                         : '';
-                $parts  = array_filter([
-                    'Payout' . ($ref !== '' ? ' ' . $ref : ''),
+                $pending = ($r['status'] ?? '') === 'Pending';
+                $parts   = array_filter([
+                    'Remitted to landlord' . ($ref !== '' ? ' ' . $ref : ''),
                     $method,
                     $period !== '' ? 'Settlement for ' . $period : '',
-                    ($r['status'] ?? '') === 'Pending' ? 'Pending' : '',
+                    $pending ? 'Pending' : '',
                 ]);
 
                 $all[] = ['kind' => 'payout', 'date' => $date, 'sort' => (string)($r['created_at'] ?? ''),
-                          'doc_no' => $ref, 'narration' => implode('. ', $parts),
+                          'doc_no' => $ref, 'ref' => $ref, 'detail' => trim($method . ($pending ? ' (pending)' : '')),
+                          'narration' => implode('. ', $parts),
                           'amount' => -round((float)$r['amount'], 2)];
             }
         } catch (PDOException $e) {
@@ -613,23 +758,28 @@ function landlordLedger(PDO $pdo, ?string $landlordId, ?string $propertyId, ?str
     }
 
     // Money in before deductions on the same day
-    $order = ['collection' => 0, 'fee' => 1, 'repair' => 2, 'expense' => 3, 'advance' => 4, 'payout' => 5];
+    $order = ['collection' => 0, 'direct' => 1, 'fee' => 2, 'letting' => 3, 'repair' => 4,
+              'expense' => 5, 'advance' => 6, 'payout' => 7];
     usort($all, function ($a, $b) use ($order) {
         if ($a['date'] !== $b['date']) return strcmp($a['date'], $b['date']);
         if ($a['kind'] !== $b['kind']) return $order[$a['kind']] <=> $order[$b['kind']];
         return strcmp($a['sort'], $b['sort']);
     });
 
+    $bucket  = ['collection' => 'collected', 'direct' => 'direct', 'fee' => 'fees', 'letting' => 'letting',
+                'repair' => 'repairs', 'expense' => 'expenses', 'advance' => 'advances', 'payout' => 'payouts'];
+    $totals  = array_fill_keys(array_values($bucket), 0.0);
+    $cats    = array_fill_keys(array_keys($labels), 0.0);
     $opening = 0.0;
     $rows    = [];
-    $totals  = ['collected' => 0.0, 'fees' => 0.0, 'repairs' => 0.0, 'expenses' => 0.0, 'advances' => 0.0, 'payouts' => 0.0];
-    $bucket  = ['collection' => 'collected', 'fee' => 'fees', 'repair' => 'repairs',
-                'expense' => 'expenses', 'advance' => 'advances', 'payout' => 'payouts'];
 
     foreach ($all as $r) {
         if ($from && $r['date'] < $from) { $opening += $r['amount']; continue; }
         $rows[] = $r;
         $totals[$bucket[$r['kind']]] += $r['amount'];
+        if ($r['kind'] === 'collection') {
+            foreach ($r['cats'] as $c => $v) $cats[$c] += $v;
+        }
     }
 
     $running = $opening;
@@ -639,15 +789,19 @@ function landlordLedger(PDO $pdo, ?string $landlordId, ?string $propertyId, ?str
     }
 
     foreach ($totals as $k => $v) $totals[$k] = round($v, 2);
+    foreach ($cats as $k => $v)   $cats[$k]   = round($v, 2);
 
     return [
-        'from'    => $from,
-        'to'      => $to,
-        'scope'   => $scope,
-        'opening' => round($opening, 2),
-        'rows'    => $rows,
-        'closing' => round($running, 2),
-        'totals'  => $totals,
-        'fee'     => $fee,
+        'from'          => $from,
+        'to'            => $to,
+        'scope'         => $scope,
+        'opening'       => round($opening, 2),
+        'rows'          => $rows,
+        'closing'       => round($running, 2),
+        'totals'        => $totals,
+        'cats'          => $cats,
+        'deposits_held' => round($depositsHeld, 2),
+        'fee'           => $fee,
+        'policy'        => $policy,
     ];
 }
