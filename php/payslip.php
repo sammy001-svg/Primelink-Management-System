@@ -1,192 +1,244 @@
 <?php
-require_once 'includes/auth.php';
+/**
+ * Payslip — Primelink Management System
+ *
+ *   ?entry_id=…                 the payslip on screen
+ *   ?entry_id=…&format=pdf      that payslip as a PDF
+ *   ?period_id=…&format=pdf     every payslip in a payroll, one PDF
+ */
+
+require_once __DIR__ . '/includes/auth.php';
 requireRole(['admin', 'staff']);
-require_once 'includes/settings.php';
-require_once 'includes/payroll_calc.php';
-ensurePayrollTables($pdo);
+require_once __DIR__ . '/includes/payslip_doc.php';
+ensurePayrollExtras($pdo);
 
-$entryId = trim($_GET['entry_id'] ?? '');
-if (!$entryId) { header('Location: payroll.php'); exit(); }
+$format   = (string)($_GET['format'] ?? '');
+$entryId  = trim((string)($_GET['entry_id'] ?? ''));
+$periodId = trim((string)($_GET['period_id'] ?? ''));
+$co       = payslipCompany($pdo);
 
-$entry = $pdo->prepare(
-    "SELECT pe.*, pp.period_year, pp.period_month,
-            e.full_name, e.staff_no, e.id_number, e.role_title, e.department,
-            e.email AS emp_email,
-            COALESCE(tp.kra_pin,'—') kra_pin,
-            COALESCE(tp.nssf_number,'—') nssf_number,
-            COALESCE(tp.shif_number,'—') shif_number
-     FROM payroll_entries pe
-     JOIN payroll_periods pp ON pp.id = pe.period_id
-     JOIN employees e ON e.id = pe.employee_id
-     LEFT JOIN employee_tax_profile tp ON tp.employee_id = pe.employee_id
-     WHERE pe.id = ?"
-);
-$entry->execute([$entryId]);
-$e = $entry->fetch();
-if (!$e) { header('Location: payroll.php?error=Entry+not+found'); exit(); }
+// ── Every payslip in a payroll ────────────────────────────────────────
+if ($periodId !== '' && $format === 'pdf') {
+    $st = $pdo->prepare("SELECT pe.id FROM payroll_entries pe JOIN employees e ON e.id = pe.employee_id
+                         WHERE pe.period_id = ? ORDER BY e.full_name");
+    $st->execute([$periodId]);
+    $ids = $st->fetchAll(PDO::FETCH_COLUMN);
+    if (!$ids) { header('Location: payroll_period.php?id=' . urlencode($periodId) . '&error=' . urlencode('Generate the payroll first.')); exit(); }
 
-// Company info from settings
-$companyName = getSetting($pdo, 'company_name', 'Primelink Management');
-$companyAddr = getSetting($pdo, 'company_address', '');
-$companyPhone= getSetting($pdo, 'company_phone', '');
+    $pdf = new PdfWriter('A4', false);
+    $label = '';
+    foreach ($ids as $id) {
+        $d = payslipData($pdo, (string)$id);
+        if (!$d) continue;
+        $label = $d['period'];
+        payslipPdfPage($pdf, $d, $co);
+    }
+    $pdf->title  = 'Payslips — ' . $label;
+    $pdf->author = $co['name'];
+    $pdf->download('Payslips ' . $label . '.pdf');
+    exit();
+}
 
-$periodLabel = monthName((int)$e['period_month']) . ' ' . $e['period_year'];
+if ($entryId === '') { header('Location: payroll.php'); exit(); }
+$d = payslipData($pdo, $entryId);
+if (!$d) { header('Location: payroll.php?error=' . urlencode('Payslip not found.')); exit(); }
+$e = $d['entry'];
+
+// ── One payslip as a PDF ──────────────────────────────────────────────
+if ($format === 'pdf') {
+    $pdf = new PdfWriter('A4', false);
+    $pdf->title  = 'Payslip — ' . $e['full_name'] . ' — ' . $d['period'];
+    $pdf->author = $co['name'];
+    payslipPdfPage($pdf, $d, $co);
+    $pdf->download(preg_replace('/[^A-Za-z0-9 _.-]+/', '', $e['full_name']) . ' Payslip ' . $d['period'] . '.pdf');
+    exit();
+}
+
+$h   = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
+$amt = fn(float $v) => $v < 0 ? '(' . number_format(-$v, 2) . ')' : number_format($v, 2);
 ?><!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Payslip — <?php echo htmlspecialchars($e['full_name']); ?> — <?php echo $periodLabel; ?></title>
+<title>Payslip — <?php echo $h($e['full_name']); ?> — <?php echo $h($d['period']); ?></title>
 <style>
-* { margin:0; padding:0; box-sizing:border-box; }
-body { font-family: 'Segoe UI', Arial, sans-serif; font-size:11px; color:#1a1a1a; background:#f5f5f5; }
-.page { max-width:720px; margin:20px auto; background:#fff; box-shadow:0 2px 10px rgba(0,0,0,.12); padding:30px; }
-.header { display:flex; justify-content:space-between; align-items:flex-start; border-bottom:3px solid #16a34a; padding-bottom:16px; margin-bottom:16px; }
-.company-name { font-size:18px; font-weight:900; color:#16a34a; }
-.company-info { font-size:10px; color:#555; margin-top:4px; }
-.payslip-title { text-align:right; }
-.payslip-title h2 { font-size:16px; font-weight:800; color:#1a1a1a; text-transform:uppercase; letter-spacing:1px; }
-.payslip-title p { font-size:11px; color:#555; }
-.employee-box { background:#f9fafb; border:1px solid #e5e7eb; border-radius:6px; padding:12px 16px; display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:16px; }
-.employee-box .item { }
-.employee-box .label { font-size:9px; color:#6b7280; text-transform:uppercase; letter-spacing:.5px; }
-.employee-box .val { font-weight:700; color:#111; margin-top:1px; }
-.section-title { font-size:9px; font-weight:800; text-transform:uppercase; letter-spacing:.8px; color:#6b7280; margin-bottom:6px; margin-top:14px; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:Inter, "Segoe UI", Arial, sans-serif; font-size:12px; color:#111827; background:#e9edf2; padding:24px 14px 40px; }
+.bar { max-width:820px; margin:0 auto 14px; display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.bar a, .bar button { font:inherit; font-weight:600; font-size:12.5px; padding:8px 14px; border-radius:9px; border:1px solid #cbd5e1;
+                      background:#fff; color:#1f2937; text-decoration:none; cursor:pointer; }
+.bar .go { background:#16a34a; border-color:#16a34a; color:#fff; }
+.slip { max-width:820px; margin:0 auto; background:#fff; border-radius:14px; overflow:hidden; box-shadow:0 18px 40px -18px rgba(15,23,42,.35); }
+.head { background:linear-gradient(135deg, #0f172a, #13233a 60%, #0d3b2a); color:#fff; padding:24px 28px; display:flex; justify-content:space-between; gap:20px;
+        border-bottom:4px solid #16a34a; }
+.brand { display:flex; gap:14px; align-items:center; }
+.brand img { max-height:52px; max-width:110px; background:#fff; border-radius:8px; padding:4px; }
+.co { font-size:19px; font-weight:800; }
+.tag { font-size:9.5px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:#86efac; margin-top:2px; }
+.contact { font-size:10.5px; color:#94a3b8; margin-top:3px; }
+.title { text-align:right; }
+.title b { display:block; font-size:24px; letter-spacing:.06em; }
+.title span { display:block; color:#86efac; font-weight:700; font-size:13px; margin-top:2px; }
+.title small { display:block; color:#94a3b8; font-size:10.5px; margin-top:3px; }
+.draft { display:inline-block; margin-top:6px; padding:2px 8px; border-radius:6px; background:#f59e0b; color:#111; font-weight:800; font-size:10px; letter-spacing:.08em; }
+.body { padding:22px 28px 26px; }
+.who { display:grid; grid-template-columns:repeat(4, 1fr); gap:14px 18px; padding-bottom:18px; border-bottom:1px solid #e5e7eb; }
+.who label { display:block; font-size:9px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:#6b7280; }
+.who div { font-weight:700; font-size:12.5px; margin-top:2px; }
+.cols { display:grid; grid-template-columns:1fr 1fr; gap:22px; margin-top:18px; }
+h4 { font-size:10px; font-weight:800; letter-spacing:.1em; text-transform:uppercase; color:#6b7280; display:flex; justify-content:space-between;
+     padding-bottom:6px; border-bottom:2px solid #111827; }
 table { width:100%; border-collapse:collapse; }
-th { background:#f3f4f6; text-align:left; padding:6px 10px; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.5px; color:#374151; }
-th.r, td.r { text-align:right; }
-td { padding:6px 10px; border-bottom:1px solid #f1f1f1; }
-tr:hover td { background:#fafafa; }
-.total-row td { background:#f9fafb; font-weight:700; border-top:2px solid #d1d5db; }
-.net-box { background:linear-gradient(135deg,#16a34a,#22c55e); color:#fff; border-radius:8px; padding:16px 20px; display:flex; justify-content:space-between; align-items:center; margin-top:16px; }
-.net-box .label { font-size:11px; opacity:.85; }
-.net-box .amount { font-size:24px; font-weight:900; }
-.statutory-note { font-size:9px; color:#9ca3af; margin-top:14px; border-top:1px dashed #e5e7eb; padding-top:10px; }
-.print-btn { display:block; width:120px; margin:16px auto 0; padding:8px; background:#16a34a; color:#fff; border:none; border-radius:6px; font-weight:700; cursor:pointer; font-size:12px; text-align:center; }
-@media print {
-    body { background:#fff; }
-    .page { margin:0; box-shadow:none; }
-    .print-btn { display:none; }
-}
+td { padding:7px 0; border-bottom:1px solid #f1f5f9; }
+td.n { text-align:right; font-variant-numeric:tabular-nums; }
+td.neg { color:#7c3aed; }
+tr.tot td { font-weight:800; background:#f8fafc; padding:8px 6px; border-bottom:0; }
+.net { margin-top:18px; border-radius:12px; padding:16px 20px; display:flex; justify-content:space-between; align-items:center;
+       background:linear-gradient(90deg, #ecfdf5, #f0fdf4); border:1px solid #bbf7d0; border-left:6px solid #16a34a; }
+.net small { display:block; font-size:10px; font-weight:800; letter-spacing:.12em; color:#166534; }
+.net span { display:block; font-size:11px; color:#3f6212; margin-top:3px; }
+.net b { font-size:26px; color:#14532d; font-variant-numeric:tabular-nums; }
+.three { display:grid; grid-template-columns:repeat(3, 1fr); gap:18px; margin-top:20px; }
+.three td { font-size:11.5px; padding:5px 0; }
+.two { display:grid; grid-template-columns:1fr 1fr; gap:22px; margin-top:20px; }
+.pill { display:flex; justify-content:space-between; align-items:center; padding:6px 0; border-bottom:1px solid #f1f5f9; font-size:11.5px; }
+.meter { height:5px; border-radius:5px; background:#e5e7eb; overflow:hidden; margin-top:3px; }
+.meter i { display:block; height:100%; background:#16a34a; }
+.muted { color:#6b7280; font-style:italic; font-size:11.5px; padding:6px 0; }
+.note { margin-top:16px; padding:10px 12px; border-radius:8px; background:#fffbeb; color:#92400e; font-size:11.5px; }
+.foot { padding:12px 28px; background:#f8fafc; border-top:1px solid #e5e7eb; display:flex; justify-content:space-between; gap:12px;
+        font-size:10px; color:#6b7280; }
+@media (max-width: 640px) { .who, .cols, .three, .two { grid-template-columns:1fr 1fr; } .head { flex-direction:column; } .title { text-align:left; } }
+@media print { body { background:#fff; padding:0; } .bar { display:none; } .slip { box-shadow:none; border-radius:0; max-width:none; }
+               .head, .net, tr.tot td, .foot, .meter i { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }
 </style>
 </head>
 <body>
-<div class="page">
-    <!-- Header -->
-    <div class="header">
-        <div>
-            <div class="company-name"><?php echo htmlspecialchars($companyName); ?></div>
-            <div class="company-info">
-                <?php echo htmlspecialchars($companyAddr); ?><?php if ($companyAddr && $companyPhone): ?> · <?php endif; ?><?php echo htmlspecialchars($companyPhone); ?>
+<div class="bar">
+    <a href="payroll_period.php?id=<?php echo $h($e['period_id']); ?>">← <?php echo $h($d['period']); ?> payroll</a>
+    <span>
+        <button onclick="window.print()">Print</button>
+        <a class="go" href="payslip.php?entry_id=<?php echo $h($entryId); ?>&format=pdf">Download PDF</a>
+    </span>
+</div>
+
+<div class="slip">
+    <div class="head">
+        <div class="brand">
+            <?php if ($co['logo'] !== ''): ?><img src="<?php echo $h($co['logo']); ?>" alt="" onerror="this.remove()"><?php endif; ?>
+            <div>
+                <div class="co"><?php echo $h($co['name']); ?></div>
+                <?php if ($co['tagline'] !== ''): ?><div class="tag"><?php echo $h($co['tagline']); ?></div><?php endif; ?>
+                <div class="contact"><?php echo $h($co['contact']); ?></div>
             </div>
         </div>
-        <div class="payslip-title">
-            <h2>Pay Slip</h2>
-            <p><?php echo $periodLabel; ?></p>
+        <div class="title">
+            <b>PAYSLIP</b>
+            <span><?php echo $h($d['period']); ?></span>
+            <small><?php echo $h($d['ref']); ?></small>
+            <?php if (!$d['final']): ?><span class="draft">DRAFT — NOT FINALISED</span><?php endif; ?>
         </div>
     </div>
 
-    <!-- Employee details -->
-    <div class="employee-box">
-        <div class="item"><div class="label">Employee Name</div><div class="val"><?php echo htmlspecialchars($e['full_name']); ?></div></div>
-        <div class="item"><div class="label">Staff No.</div><div class="val"><?php echo htmlspecialchars($e['staff_no'] ?: '—'); ?></div></div>
-        <div class="item"><div class="label">ID No.</div><div class="val"><?php echo htmlspecialchars($e['id_number'] ?: '—'); ?></div></div>
-        <div class="item"><div class="label">KRA PIN</div><div class="val"><?php echo htmlspecialchars($e['kra_pin']); ?></div></div>
-        <div class="item"><div class="label">NSSF No.</div><div class="val"><?php echo htmlspecialchars($e['nssf_number']); ?></div></div>
-        <div class="item"><div class="label">SHIF No.</div><div class="val"><?php echo htmlspecialchars($e['shif_number']); ?></div></div>
-        <div class="item"><div class="label">Job Title</div><div class="val"><?php echo htmlspecialchars($e['role_title'] ?: '—'); ?></div></div>
-        <div class="item"><div class="label">Department</div><div class="val"><?php echo htmlspecialchars($e['department'] ?: '—'); ?></div></div>
-    </div>
-
-    <!-- Earnings -->
-    <div class="section-title">Earnings</div>
-    <table>
-        <thead><tr><th>Description</th><th class="r">Amount (KSh)</th></tr></thead>
-        <tbody>
-            <tr><td>Basic Salary</td><td class="r"><?php echo number_format($e['basic_salary'], 2); ?></td></tr>
-            <?php if ($e['house_allowance'] > 0): ?>
-            <tr><td>House Allowance</td><td class="r"><?php echo number_format($e['house_allowance'], 2); ?></td></tr>
-            <?php endif; ?>
-            <?php if ($e['transport_allowance'] > 0): ?>
-            <tr><td>Transport Allowance</td><td class="r"><?php echo number_format($e['transport_allowance'], 2); ?></td></tr>
-            <?php endif; ?>
-            <?php if ($e['medical_allowance'] > 0): ?>
-            <tr><td>Medical Allowance</td><td class="r"><?php echo number_format($e['medical_allowance'], 2); ?></td></tr>
-            <?php endif; ?>
-            <?php if ($e['other_allowances'] > 0): ?>
-            <tr><td>Other Allowances</td><td class="r"><?php echo number_format($e['other_allowances'], 2); ?></td></tr>
-            <?php endif; ?>
-        </tbody>
-        <tfoot>
-            <tr class="total-row"><td>Gross Pay</td><td class="r"><?php echo number_format($e['gross_pay'], 2); ?></td></tr>
-        </tfoot>
-    </table>
-
-    <!-- Deductions -->
-    <div class="section-title">Deductions</div>
-    <table>
-        <thead><tr><th>Description</th><th class="r">Amount (KSh)</th></tr></thead>
-        <tbody>
-            <tr><td>NSSF (Employee)</td><td class="r"><?php echo number_format($e['nssf_employee'], 2); ?></td></tr>
-            <tr><td>SHIF / NHIF</td><td class="r"><?php echo number_format($e['shif'], 2); ?></td></tr>
-            <tr><td>Affordable Housing Levy</td><td class="r"><?php echo number_format($e['housing_levy'], 2); ?></td></tr>
-            <tr><td>PAYE (Tax)</td><td class="r"><?php echo number_format($e['paye'], 2); ?></td></tr>
-            <?php if ($e['helb'] > 0): ?>
-            <tr><td>HELB Deduction</td><td class="r"><?php echo number_format($e['helb'], 2); ?></td></tr>
-            <?php endif; ?>
-            <?php if ($e['loan_deduction'] > 0): ?>
-            <tr><td>Loan Deduction</td><td class="r"><?php echo number_format($e['loan_deduction'], 2); ?></td></tr>
-            <?php endif; ?>
-            <?php if ($e['advance_deduction'] > 0): ?>
-            <tr><td>Advance Recovery</td><td class="r"><?php echo number_format($e['advance_deduction'], 2); ?></td></tr>
-            <?php endif; ?>
-            <?php if ($e['other_deductions'] > 0): ?>
-            <tr><td>Other Deductions</td><td class="r"><?php echo number_format($e['other_deductions'], 2); ?></td></tr>
-            <?php endif; ?>
-        </tbody>
-        <tfoot>
-            <tr class="total-row"><td>Total Deductions</td><td class="r"><?php echo number_format($e['total_deductions'], 2); ?></td></tr>
-        </tfoot>
-    </table>
-
-    <!-- Tax computation summary -->
-    <div class="section-title">Tax Computation</div>
-    <table>
-        <tbody>
-            <tr><td>Taxable Pay</td><td class="r"><?php echo number_format($e['taxable_pay'], 2); ?></td></tr>
-            <tr><td>Tax Before Relief</td><td class="r"><?php echo number_format($e['paye_before_relief'], 2); ?></td></tr>
-            <tr><td>Personal Relief</td><td class="r">(<?php echo number_format($e['personal_relief'], 2); ?>)</td></tr>
-            <?php if ($e['insurance_relief'] > 0): ?>
-            <tr><td>Insurance Relief</td><td class="r">(<?php echo number_format($e['insurance_relief'], 2); ?>)</td></tr>
-            <?php endif; ?>
-            <tr class="total-row"><td>PAYE Payable</td><td class="r"><?php echo number_format($e['paye'], 2); ?></td></tr>
-        </tbody>
-    </table>
-
-    <!-- Employer contributions -->
-    <div class="section-title">Employer Contributions (for reference)</div>
-    <table>
-        <tbody>
-            <tr><td>NSSF (Employer)</td><td class="r"><?php echo number_format($e['nssf_employer'], 2); ?></td></tr>
-            <tr><td>Affordable Housing Levy (Employer)</td><td class="r"><?php echo number_format($e['housing_levy_employer'], 2); ?></td></tr>
-        </tbody>
-    </table>
-
-    <!-- Net Pay -->
-    <div class="net-box">
-        <div>
-            <div class="label">Net Pay for <?php echo $periodLabel; ?></div>
-            <div style="font-size:10px;opacity:.75;margin-top:2px;">NSSF · SHIF · Housing Levy · PAYE deducted</div>
+    <div class="body">
+        <div class="who">
+            <?php foreach ($d['details'] as [$l, $v]): ?>
+            <section><label><?php echo $h($l); ?></label><div><?php echo $h($v); ?></div></section>
+            <?php endforeach; ?>
         </div>
-        <div class="amount">KSh <?php echo number_format($e['net_pay'], 2); ?></div>
+
+        <div class="cols">
+            <div>
+                <h4><span>Earnings</span><span>KSh</span></h4>
+                <table>
+                    <?php foreach ($d['earnings'] as [$l, $v]): ?>
+                    <tr><td><?php echo $h($l); ?></td><td class="n <?php echo $v < 0 ? 'neg' : ''; ?>"><?php echo $amt($v); ?></td></tr>
+                    <?php endforeach; ?>
+                    <tr class="tot"><td>Gross pay</td><td class="n"><?php echo number_format((float)$e['gross_pay'], 2); ?></td></tr>
+                </table>
+            </div>
+            <div>
+                <h4><span>Deductions</span><span>KSh</span></h4>
+                <table>
+                    <?php foreach ($d['deductions'] as [$l, $v]): ?>
+                    <tr><td><?php echo $h($l); ?></td><td class="n"><?php echo $amt($v); ?></td></tr>
+                    <?php endforeach; ?>
+                    <tr class="tot"><td>Total deductions</td><td class="n"><?php echo number_format((float)$e['total_deductions'], 2); ?></td></tr>
+                </table>
+            </div>
+        </div>
+
+        <div class="net">
+            <div><small>NET PAY</small><span>Paid to <?php echo $h($d['pay_to']); ?></span></div>
+            <b>KSh <?php echo number_format((float)$e['net_pay'], 2); ?></b>
+        </div>
+
+        <div class="three">
+            <div>
+                <h4><span>How PAYE was worked out</span></h4>
+                <table>
+                    <?php foreach ($d['tax'] as $row): ?>
+                    <tr<?php echo !empty($row[2]) ? ' style="font-weight:800"' : ''; ?>><td><?php echo $h($row[0]); ?></td><td class="n"><?php echo $amt((float)$row[1]); ?></td></tr>
+                    <?php endforeach; ?>
+                </table>
+            </div>
+            <div>
+                <h4><span>Employer contributions</span></h4>
+                <table>
+                    <?php foreach ($d['employer'] as [$l, $v]): ?>
+                    <tr><td><?php echo $h($l); ?></td><td class="n"><?php echo number_format((float)$v, 2); ?></td></tr>
+                    <?php endforeach; ?>
+                    <tr><td style="color:#6b7280">Paid by the employer, not deducted from you</td><td></td></tr>
+                </table>
+            </div>
+            <div>
+                <h4><span>Year to date · <?php echo (int)$d['year']; ?></span></h4>
+                <table>
+                    <?php foreach ([['Gross pay', 'gross_pay'], ['Taxable pay', 'taxable_pay'], ['PAYE', 'paye'], ['NSSF', 'nssf_employee'],
+                                    ['SHIF', 'shif'], ['Housing Levy', 'housing_levy'], ['Net pay', 'net_pay']] as [$l, $k]): ?>
+                    <tr<?php echo $k === 'net_pay' ? ' style="font-weight:800"' : ''; ?>><td><?php echo $l; ?></td><td class="n"><?php echo number_format((float)$d['ytd'][$k], 2); ?></td></tr>
+                    <?php endforeach; ?>
+                </table>
+            </div>
+        </div>
+
+        <div class="two">
+            <div>
+                <h4><span>Leave balances · <?php echo (int)$d['year']; ?></span><span>days left</span></h4>
+                <?php if (!$d['leave']): ?><div class="muted">No leave recorded.</div><?php endif; ?>
+                <?php foreach ($d['leave'] as $lv): ?>
+                <div class="pill">
+                    <div style="flex:1;padding-right:14px">
+                        <?php echo $h($lv['name']); ?><?php if (!$lv['is_paid']): ?> <span style="color:#dc2626">(unpaid)</span><?php endif; ?>
+                        <div class="meter"><i style="width:<?php echo $lv['entitlement'] > 0 ? round($lv['remaining'] / $lv['entitlement'] * 100) : 0; ?>%"></i></div>
+                    </div>
+                    <b><?php echo (int)$lv['remaining']; ?> / <?php echo (int)$lv['entitlement']; ?></b>
+                </div>
+                <?php endforeach; ?>
+            </div>
+            <div>
+                <h4><span>Loans &amp; advances</span><span>still owing</span></h4>
+                <?php if (!$d['owing']): ?><div class="muted">Nothing owing.</div><?php endif; ?>
+                <?php foreach ($d['owing'] as [$name, $total, $left]): ?>
+                <div class="pill">
+                    <div style="flex:1;padding-right:14px">
+                        <?php echo $h($name); ?>
+                        <div class="meter"><i style="width:<?php echo $total > 0 ? round(($total - $left) / $total * 100) : 0; ?>%"></i></div>
+                    </div>
+                    <b><?php echo number_format($left, 2); ?></b>
+                </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+
+        <?php if (!empty($e['notes'])): ?><div class="note"><?php echo $h($e['notes']); ?></div><?php endif; ?>
     </div>
 
-    <div class="statutory-note">
-        This payslip is computer-generated. Statutory deductions remitted to KRA (PAYE), NSSF, SHIF, and the Affordable Housing Fund as required by Kenya law.
-        Personal Relief: KSh 2,400/month applied automatically.
+    <div class="foot">
+        <span>Computer-generated payslip. Statutory deductions are remitted to KRA, NSSF, the Social Health Authority and the Housing Fund.</span>
+        <span><?php echo $co['pin'] !== '' ? 'Employer PIN ' . $h($co['pin']) . ' · ' : ''; ?>Confidential</span>
     </div>
-
-    <button class="print-btn" onclick="window.print()">Print / Save PDF</button>
 </div>
 </body>
 </html>

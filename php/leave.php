@@ -342,7 +342,7 @@ include __DIR__ . '/includes/sidebar.php';
             ?>
             <div class="flex items-center gap-3 p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl">
                 <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold <?php echo $ltc; ?> shrink-0"><?php echo htmlspecialchars($lt['name']); ?></span>
-                <span class="text-xs text-slate-500 flex-1"><?php echo $lt['days_per_year'] > 0 ? $lt['days_per_year'] . ' days/year' : 'Unlimited/Unpaid'; ?><?php echo $lt['carry_forward'] ? ' · Carry fwd' : ''; ?></span>
+                <span class="text-xs text-slate-500 flex-1"><?php echo $lt['days_per_year'] > 0 ? $lt['days_per_year'] . ' days/year' : 'No fixed entitlement'; ?><?php echo $lt['carry_forward'] ? ' · Carry fwd' : ''; ?><?php echo isset($lt['is_paid']) && !(int)$lt['is_paid'] ? ' · <b class="text-red-500">Unpaid — deducted from pay</b>' : ' · Paid'; ?></span>
                 <button onclick="fillTypeForm(<?php echo htmlspecialchars(json_encode($lt), ENT_QUOTES); ?>)" class="text-xs text-blue-500 hover:underline font-bold">Edit</button>
                 <form method="POST" action="actions/leave_actions.php" onsubmit="return confirm('Delete this leave type? All related applications will be lost.')" class="inline">
                     <input type="hidden" name="action" value="delete_leave_type">
@@ -391,6 +391,10 @@ include __DIR__ . '/includes/sidebar.php';
                     <input type="checkbox" name="requires_approval" id="ltype_approval" value="1" checked class="w-4 h-4 accent-green-500">
                     <span class="font-semibold text-slate-700 dark:text-slate-300">Requires approval</span>
                 </label>
+                <label class="flex items-center gap-2 text-sm cursor-pointer" title="Unpaid leave is deducted from basic pay when payroll is generated">
+                    <input type="checkbox" name="is_paid" id="ltype_paid" value="1" checked class="w-4 h-4 accent-green-500">
+                    <span class="font-semibold text-slate-700 dark:text-slate-300">Paid leave</span>
+                </label>
             </div>
             <div class="flex gap-3">
                 <button type="submit" class="btn-primary flex-1" id="ltypeSaveBtn">Add Leave Type</button>
@@ -408,6 +412,7 @@ function fillTypeForm(lt) {
     document.getElementById('ltype_sort').value  = lt.sort_order;
     document.getElementById('ltype_carry').checked   = lt.carry_forward == 1;
     document.getElementById('ltype_approval').checked= lt.requires_approval == 1;
+    document.getElementById('ltype_paid').checked    = lt.is_paid === undefined || lt.is_paid == 1;
     document.getElementById('ltypeFormTitle').textContent = 'Edit: ' + lt.name;
     document.getElementById('ltypeSaveBtn').textContent   = 'Save Changes';
 }
@@ -415,6 +420,7 @@ function resetTypeForm() {
     document.getElementById('ltype_id').value   = '';
     document.getElementById('ltype_name').value = '';
     document.getElementById('ltype_days').value = '21';
+    document.getElementById('ltype_paid').checked = true;
     document.getElementById('ltypeFormTitle').textContent = 'Add Leave Type';
     document.getElementById('ltypeSaveBtn').textContent   = 'Add Leave Type';
 }

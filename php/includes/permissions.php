@@ -105,6 +105,10 @@ const PERM_PAGE_MAP = [
     'hr_employee.php'       => 'hr',
     'payroll.php'           => 'payroll',
     'payroll_period.php'    => 'payroll',
+    'payroll_exports.php'   => 'payroll',
+    'payslip.php'           => 'payroll',
+    'p9.php'                => 'payroll',
+    'appraisal.php'         => 'payroll',
     'leave.php'             => 'leave',
     'announcements.php'     => 'announcements',
 ];

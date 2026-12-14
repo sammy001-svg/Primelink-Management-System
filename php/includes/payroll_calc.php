@@ -3,11 +3,30 @@ if (defined('PRIMELINK_PAYROLL_CALC_LOADED')) return;
 define('PRIMELINK_PAYROLL_CALC_LOADED', true);
 
 /**
- * Kenya Payroll Calculation Engine — Primelink Management System
- * Tax rates: KRA 2024 | NSSF Act 2013 (Tier I+II) | SHIF 2.75% | AHLF 1.5%
+ * Kenya Payroll Engine — Primelink Management System
+ *
+ * Statutory rules are applied by PAY PERIOD, so re-running an old month uses
+ * the law that applied then, and a new phase takes effect on its own date.
+ *
+ *   PAYE (from Jul 2023)   10% to 24,000 · 25% to 32,333 · 30% to 500,000 ·
+ *                          32.5% to 800,000 · 35% above.  Personal relief 2,400.
+ *   NSSF Act 2013          6% employee + 6% employer, Tier I up to the lower
+ *                          earnings limit, Tier II up to the upper limit:
+ *                            Feb 2023  6,000 / 18,000     Feb 2024  7,000 / 36,000
+ *                            Feb 2025  8,000 / 72,000     Feb 2026  9,000 / 108,000
+ *   SHIF (from Oct 2024)   2.75% of gross pay, minimum KSh 300 (NHIF bands before)
+ *   Housing Levy           1.5% employee + 1.5% employer
+ *   Tax Laws (Amendment)   From Dec 2024 SHIF and the Housing Levy are deducted
+ *   Act 2024               before PAYE (replacing the 15% housing relief and the
+ *                          NHIF insurance relief); mortgage interest deductible
+ *                          up to 30,000 a month (25,000 before).
+ *   Insurance relief       15% of qualifying premiums, max 5,000 a month
+ *   NITA levy              Employer, KSh 50 per employee a month
+ *
+ * Every figure the payslip shows is returned, so the payslip, the payroll
+ * register, the P9 and the statutory returns all read the same numbers.
  */
 
-// ── Monthly PAYE bands (KRA 2024) ──────────────────────────────────────────
 const PAYE_BANDS = [
     ['limit' =>   24000, 'rate' => 0.10],
     ['limit' =>    8333, 'rate' => 0.25],   // 24,001 – 32,333
@@ -16,20 +35,90 @@ const PAYE_BANDS = [
     ['limit' => PHP_INT_MAX, 'rate' => 0.35],
 ];
 
-const PERSONAL_RELIEF      = 2400.00;  // Monthly
-const MAX_INSURANCE_RELIEF = 5000.00;  // 15% of premiums, capped
-const MAX_MORTGAGE_RELIEF  = 25000.00; // Monthly mortgage interest
+const PERSONAL_RELIEF      = 2400.00;
+const MAX_INSURANCE_RELIEF = 5000.00;
+const MAX_HOUSING_RELIEF   = 9000.00;
+const NSSF_RATE            = 0.06;
+const NSSF_OLD_FLAT        = 200.00;
+const SHIF_RATE            = 0.0275;
+const SHIF_MINIMUM         = 300.00;
+const HOUSING_LEVY_RATE    = 0.015;
+const NITA_LEVY            = 50.00;
 
-const NSSF_RATE        = 0.06;
-const NSSF_TIER1_CAP   = 6000.0;   // Lower earnings limit
-const NSSF_TIER2_CAP   = 18000.0;  // Upper earnings limit
-const NSSF_OLD_FLAT    = 200.00;
-const SHIF_RATE        = 0.0275;   // 2.75% of gross
-const HOUSING_LEVY_RATE= 0.015;    // 1.5% of gross
+/** NSSF lower and upper earnings limits by phase start ('YYYY-MM' => [LEL, UEL]), newest first. */
+const NSSF_PHASES = [
+    '2026-02' => [9000.0, 108000.0],
+    '2025-02' => [8000.0,  72000.0],
+    '2024-02' => [7000.0,  36000.0],
+    '2023-02' => [6000.0,  18000.0],
+];
 
-// ── Old NHIF tiered table ──────────────────────────────────────────────────
+/* ═══════════════════════════════════════════════════════════════════════
+   THE RULES IN FORCE FOR A PERIOD
+   ═══════════════════════════════════════════════════════════════════════ */
+
+function payrollRules(int $year, int $month): array {
+    $ym = sprintf('%04d-%02d', $year, $month);
+
+    $limits = null;
+    $phase  = null;
+    foreach (NSSF_PHASES as $from => $l) {
+        if ($ym >= $from) { $limits = $l; $phase = $from; break; }
+    }
+    $reform = $ym >= '2024-12';
+
+    return [
+        'ym'               => $ym,
+        'nssf_lel'         => $limits[0] ?? 0.0,
+        'nssf_uel'         => $limits[1] ?? 0.0,
+        'nssf_phase'       => $phase,
+        'shif'             => $ym >= '2024-10',
+        'ahl'              => $ym >= '2023-07',
+        'reform'           => $reform,              // SHIF & AHL deductible before PAYE
+        'ahl_relief'       => !$reform && $ym >= '2023-07',
+        'mortgage_cap'     => $reform ? 30000.0 : 25000.0,
+        'personal_relief'  => PERSONAL_RELIEF,
+    ];
+}
+
+/** Plain-language list of the rates a period was calculated on (shown beside payroll). */
+function payrollRulesSummary(int $year, int $month): array {
+    $r = payrollRules($year, $month);
+    $out = [];
+    $out[] = ['PAYE', '10% · 25% · 30% · 32.5% · 35% bands, personal relief KSh 2,400'];
+    $out[] = $r['nssf_phase']
+        ? ['NSSF', '6% + 6% · Tier I to KSh ' . number_format($r['nssf_lel']) . ' · Tier II to KSh ' . number_format($r['nssf_uel'])
+                 . ' (max KSh ' . number_format($r['nssf_uel'] * NSSF_RATE, 2) . ' each)']
+        : ['NSSF', 'KSh 200 flat (old scheme)'];
+    $out[] = $r['shif']
+        ? ['SHIF', '2.75% of gross, minimum KSh 300' . ($r['reform'] ? ' · deductible before PAYE' : '')]
+        : ['NHIF', 'Graduated bands'];
+    if ($r['ahl']) {
+        $out[] = ['Housing Levy', '1.5% employee + 1.5% employer' . ($r['reform'] ? ' · deductible before PAYE' : ' · 15% relief')];
+    }
+    $out[] = ['NITA', 'KSh 50 per employee (employer)'];
+    $out[] = ['Reliefs', 'Insurance 15% to KSh 5,000 · mortgage interest to KSh ' . number_format($r['mortgage_cap'])];
+    return $out;
+}
+
+/** Monday–Friday days in a month. */
+function workingDaysInMonth(int $year, int $month): int {
+    $days = 0;
+    $n    = (int)date('t', mktime(0, 0, 0, $month, 1, $year));
+    for ($d = 1; $d <= $n; $d++) {
+        if ((int)date('N', mktime(0, 0, 0, $month, $d, $year)) < 6) $days++;
+    }
+    return max(1, $days);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   STATUTORY DEDUCTIONS
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/** Old NHIF graduated bands (periods before October 2024). */
 function oldNhifRate(float $gross): float {
     return match(true) {
+        $gross <= 0     => 0,
         $gross < 6000   => 150,
         $gross < 8000   => 300,
         $gross < 12000  => 400,
@@ -50,121 +139,186 @@ function oldNhifRate(float $gross): float {
     };
 }
 
-// ── NSSF ───────────────────────────────────────────────────────────────────
-function calcNSSF(float $gross, string $nssfType = 'new'): array {
-    if ($nssfType === 'old') {
-        return ['employee' => NSSF_OLD_FLAT, 'employer' => NSSF_OLD_FLAT];
+/** NSSF on pensionable pay. 'old' keeps the KSh 200 flat rate for anyone still on it. */
+function calcNSSF(float $pay, ?array $rules = null, string $nssfType = 'new'): array {
+    $rules ??= payrollRules((int)date('Y'), (int)date('n'));
+    if ($nssfType === 'old' || !$rules['nssf_phase']) {
+        $flat = $pay > 0 ? NSSF_OLD_FLAT : 0.0;
+        return ['employee' => $flat, 'employer' => $flat, 'tier1' => $flat, 'tier2' => 0.0];
     }
-    $tier1    = min($gross, NSSF_TIER1_CAP) * NSSF_RATE;
-    $tier2    = min(max(0.0, $gross - NSSF_TIER1_CAP), NSSF_TIER2_CAP - NSSF_TIER1_CAP) * NSSF_RATE;
-    $employee = round($tier1 + $tier2, 2);
-    return ['employee' => $employee, 'employer' => $employee];
+    $tier1 = round(min(max(0.0, $pay), $rules['nssf_lel']) * NSSF_RATE, 2);
+    $tier2 = round(max(0.0, min($pay, $rules['nssf_uel']) - $rules['nssf_lel']) * NSSF_RATE, 2);
+    $total = round($tier1 + $tier2, 2);
+    return ['employee' => $total, 'employer' => $total, 'tier1' => $tier1, 'tier2' => $tier2];
 }
 
-// ── SHIF / old NHIF ────────────────────────────────────────────────────────
-function calcSHIF(float $gross, bool $useShif = true): float {
-    return $useShif ? round($gross * SHIF_RATE, 2) : oldNhifRate($gross);
+/**
+ * SHIF 2.75% with the KSh 300 floor; NHIF bands for periods before October
+ * 2024. The period decides — the old per-employee "use SHIF" switch is kept
+ * only so existing profiles still load.
+ */
+function calcSHIF(float $gross, ?array $rules = null, bool $useShif = true): float {
+    $rules ??= payrollRules((int)date('Y'), (int)date('n'));
+    if ($gross <= 0) return 0.0;
+    if ($rules['shif']) return max(SHIF_MINIMUM, round($gross * SHIF_RATE, 2));
+    return (float)oldNhifRate($gross);
 }
 
-// ── Housing / Affordable Housing Levy ────────────────────────────────────
-function calcHousingLevy(float $gross): array {
-    $amount = round($gross * HOUSING_LEVY_RATE, 2);
+function calcHousingLevy(float $gross, ?array $rules = null): array {
+    $rules ??= payrollRules((int)date('Y'), (int)date('n'));
+    $amount = $rules['ahl'] ? round(max(0.0, $gross) * HOUSING_LEVY_RATE, 2) : 0.0;
     return ['employee' => $amount, 'employer' => $amount];
 }
 
-// ── PAYE ───────────────────────────────────────────────────────────────────
-function calcPAYE(float $gross, float $nssf, float $housingLevy,
-                  float $insurancePremiums = 0.0, float $mortgageInterest = 0.0): array
-{
-    // Taxable pay: gross minus pre-tax statutory deductions
-    $taxable  = max(0.0, $gross - $nssf - $housingLevy);
+/**
+ * PAYE on the period's rules.
+ *
+ * @param array $in gross, nssf, shif, ahl, insurance_premiums, mortgage_interest
+ */
+function calcPAYE(array $in, array $rules): array {
+    $gross    = (float)$in['gross'];
+    $nssf     = (float)$in['nssf'];
+    $shif     = (float)$in['shif'];
+    $ahl      = (float)$in['ahl'];
+    $mortgage = min(max(0.0, (float)($in['mortgage_interest'] ?? 0)), $rules['mortgage_cap']);
 
-    // Progressive tax
-    $grossTax = 0.0;
-    $rem      = $taxable;
+    $allowable = $nssf + $mortgage + ($rules['reform'] ? $shif + $ahl : 0.0);
+    $taxable   = max(0.0, $gross - $allowable);
+
+    $tax = 0.0;
+    $rem = $taxable;
     foreach (PAYE_BANDS as $b) {
         if ($rem <= 0) break;
-        $inBand    = min($rem, (float)$b['limit']);
-        $grossTax += $inBand * $b['rate'];
-        $rem      -= $inBand;
+        $inBand = min($rem, (float)$b['limit']);
+        $tax   += $inBand * $b['rate'];
+        $rem   -= $inBand;
     }
+    $tax = round($tax, 2);
 
-    // Reliefs
-    $personalRelief  = PERSONAL_RELIEF;
-    $insuranceRelief = min(round($insurancePremiums * 0.15, 2), MAX_INSURANCE_RELIEF);
-    $mortgageRelief  = min($mortgageInterest, MAX_MORTGAGE_RELIEF);
-    $totalRelief     = $personalRelief + $insuranceRelief + $mortgageRelief;
-
-    $paye = max(0.0, round($grossTax - $totalRelief, 2));
+    // Before the 2024 reform NHIF/SHIF counted toward insurance relief
+    $premiums        = max(0.0, (float)($in['insurance_premiums'] ?? 0)) + ($rules['reform'] ? 0.0 : $shif);
+    $personalRelief  = $taxable > 0 ? PERSONAL_RELIEF : 0.0;
+    $insuranceRelief = min(round($premiums * 0.15, 2), MAX_INSURANCE_RELIEF);
+    $housingRelief   = $rules['ahl_relief'] ? min(round($ahl * 0.15, 2), MAX_HOUSING_RELIEF) : 0.0;
+    $relief          = $personalRelief + $insuranceRelief + $housingRelief;
 
     return [
-        'taxable'            => round($taxable,    2),
-        'paye_before_relief' => round($grossTax,   2),
+        'allowable'          => round($allowable, 2),
+        'mortgage'           => round($mortgage, 2),
+        'taxable'            => round($taxable, 2),
+        'paye_before_relief' => $tax,
         'personal_relief'    => $personalRelief,
-        'insurance_relief'   => round($insuranceRelief, 2),
-        'mortgage_relief'    => round($mortgageRelief,  2),
-        'total_relief'       => round($totalRelief, 2),
-        'paye'               => $paye,
+        'insurance_relief'   => $insuranceRelief,
+        'housing_relief'     => $housingRelief,
+        'total_relief'       => round($relief, 2),
+        'paye'               => max(0.0, round($tax - $relief, 2)),
     ];
 }
 
-// ── Full employee payroll calculation ─────────────────────────────────────
-function calculateFullPayroll(float $basicSalary, array $tp): array {
-    // Earnings
-    $house     = (float)($tp['house_allowance']     ?? 0);
-    $transport = (float)($tp['transport_allowance'] ?? 0);
-    $medical   = (float)($tp['medical_allowance']   ?? 0);
-    $other     = (float)($tp['other_allowances']    ?? 0);
-    $gross     = $basicSalary + $house + $transport + $medical + $other;
+/* ═══════════════════════════════════════════════════════════════════════
+   ONE EMPLOYEE'S PAY FOR A PERIOD
+   ═══════════════════════════════════════════════════════════════════════ */
 
-    // Statutory employee deductions
-    $nssf      = calcNSSF($gross, $tp['nssf_type']  ?? 'new');
-    $shif      = calcSHIF($gross, (bool)($tp['use_shif'] ?? true));
-    $housing   = calcHousingLevy($gross);
-    $payeInfo  = calcPAYE($gross, $nssf['employee'], $housing['employee'],
-                          (float)($tp['insurance_premiums'] ?? 0),
-                          (float)($tp['mortgage_interest']  ?? 0));
+/**
+ * @param float $basicSalary contractual monthly basic
+ * @param array $tp  allowances (house_allowance, transport_allowance, medical_allowance, other_allowances),
+ *                   commission, unpaid_leave_days, helb_amount, loan_amount, advance_deduction,
+ *                   other_deduction, insurance_premiums, mortgage_interest, nssf_type, use_shif
+ */
+function calculateFullPayroll(float $basicSalary, array $tp, ?int $year = null, ?int $month = null): array {
+    $year  = $year  ?: (int)date('Y');
+    $month = $month ?: (int)date('n');
+    $rules = payrollRules($year, $month);
 
-    // Other recurring deductions
-    $helb     = (float)($tp['helb_amount']     ?? 0);
-    $loan     = (float)($tp['loan_amount']     ?? 0);
+    // Unpaid leave comes off basic pay, pro rata to the month's working days
+    $workDays   = workingDaysInMonth($year, $month);
+    $unpaidDays = max(0.0, min((float)$workDays, (float)($tp['unpaid_leave_days'] ?? 0)));
+    $unpaid     = round($basicSalary * $unpaidDays / $workDays, 2);
+
+    $house      = (float)($tp['house_allowance']     ?? 0);
+    $transport  = (float)($tp['transport_allowance'] ?? 0);
+    $medical    = (float)($tp['medical_allowance']   ?? 0);
+    $other      = (float)($tp['other_allowances']    ?? 0);
+    $commission = (float)($tp['commission']          ?? 0);
+    $gross      = max(0.0, $basicSalary - $unpaid + $house + $transport + $medical + $other + $commission);
+
+    $nssf    = calcNSSF($gross, $rules, (string)($tp['nssf_type'] ?? 'new'));
+    $shif    = calcSHIF($gross, $rules, (bool)($tp['use_shif'] ?? true));
+    $housing = calcHousingLevy($gross, $rules);
+    $tax     = calcPAYE([
+        'gross'              => $gross,
+        'nssf'               => $nssf['employee'],
+        'shif'               => $shif,
+        'ahl'                => $housing['employee'],
+        'insurance_premiums' => (float)($tp['insurance_premiums'] ?? 0),
+        'mortgage_interest'  => (float)($tp['mortgage_interest']  ?? 0),
+    ], $rules);
+
+    $helb     = (float)($tp['helb_amount']       ?? 0);
+    $loan     = (float)($tp['loan_amount']       ?? 0);
     $advance  = (float)($tp['advance_deduction'] ?? 0);
-    $otherDed = (float)($tp['other_deduction']  ?? 0);
+    $otherDed = (float)($tp['other_deduction']   ?? 0);
 
-    $totalDed = $nssf['employee'] + $shif + $housing['employee'] + $payeInfo['paye']
-              + $helb + $loan + $advance + $otherDed;
-    $net      = max(0.0, $gross - $totalDed);
+    $statutory = $nssf['employee'] + $shif + $housing['employee'] + $tax['paye'];
+    $totalDed  = $statutory + $helb + $loan + $advance + $otherDed;
+    $nita      = $gross > 0 ? NITA_LEVY : 0.0;
 
     return [
-        'basic_salary'          => round($basicSalary, 2),
-        'house_allowance'       => round($house,     2),
-        'transport_allowance'   => round($transport, 2),
-        'medical_allowance'     => round($medical,   2),
-        'other_allowances'      => round($other,     2),
-        'gross_pay'             => round($gross,     2),
-        'nssf_employee'         => round($nssf['employee'], 2),
-        'nssf_employer'         => round($nssf['employer'], 2),
-        'shif'                  => round($shif,      2),
-        'housing_levy'          => round($housing['employee'], 2),
-        'housing_levy_employer' => round($housing['employer'], 2),
-        'taxable_pay'           => $payeInfo['taxable'],
-        'paye_before_relief'    => $payeInfo['paye_before_relief'],
-        'personal_relief'       => $payeInfo['personal_relief'],
-        'insurance_relief'      => $payeInfo['insurance_relief'],
-        'paye'                  => $payeInfo['paye'],
-        'helb'                  => round($helb,     2),
-        'loan_deduction'        => round($loan,     2),
-        'advance_deduction'     => round($advance,  2),
-        'other_deductions'      => round($otherDed, 2),
-        'total_deductions'      => round($totalDed, 2),
-        'net_pay'               => round($net,      2),
+        'basic_salary'           => round($basicSalary, 2),
+        'unpaid_leave_days'      => round($unpaidDays, 1),
+        'unpaid_leave_deduction' => $unpaid,
+        'house_allowance'        => round($house, 2),
+        'transport_allowance'    => round($transport, 2),
+        'medical_allowance'      => round($medical, 2),
+        'other_allowances'       => round($other, 2),
+        'commission'             => round($commission, 2),
+        'gross_pay'              => round($gross, 2),
+        'nssf_employee'          => $nssf['employee'],
+        'nssf_employer'          => $nssf['employer'],
+        'nssf_tier1'             => $nssf['tier1'],
+        'nssf_tier2'             => $nssf['tier2'],
+        'shif'                   => round($shif, 2),
+        'housing_levy'           => $housing['employee'],
+        'housing_levy_employer'  => $housing['employer'],
+        'mortgage_deduction'     => $tax['mortgage'],
+        'allowable_deductions'   => $tax['allowable'],
+        'taxable_pay'            => $tax['taxable'],
+        'paye_before_relief'     => $tax['paye_before_relief'],
+        'personal_relief'        => $tax['personal_relief'],
+        'insurance_relief'       => $tax['insurance_relief'],
+        'housing_relief'         => $tax['housing_relief'],
+        'paye'                   => $tax['paye'],
+        'helb'                   => round($helb, 2),
+        'loan_deduction'         => round($loan, 2),
+        'advance_deduction'      => round($advance, 2),
+        'other_deductions'       => round($otherDed, 2),
+        'statutory_deductions'   => round($statutory, 2),
+        'total_deductions'       => round($totalDed, 2),
+        'net_pay'                => round($gross - $totalDed, 2),
+        'nita_employer'          => $nita,
+        'employer_cost'          => round($gross + $nssf['employer'] + $housing['employer'] + $nita, 2),
     ];
 }
 
-// ── Self-heal payroll tables ───────────────────────────────────────────────
+/* ═══════════════════════════════════════════════════════════════════════
+   TABLES
+   ═══════════════════════════════════════════════════════════════════════ */
+
+function payrollEnsureColumn(PDO $pdo, string $table, string $column, string $definition): void {
+    try {
+        $st = $pdo->prepare("SELECT COUNT(*) FROM information_schema.columns
+                             WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?");
+        $st->execute([$table, $column]);
+        if ((int)$st->fetchColumn() > 0) return;
+        $pdo->exec("ALTER TABLE `{$table}` ADD COLUMN `{$column}` {$definition}");
+    } catch (PDOException $e) {}
+}
+
 function ensurePayrollTables(PDO $pdo): void {
     static $done = false;
     if ($done) return;
+    $done = true;
+
     $sqls = [
         "CREATE TABLE IF NOT EXISTS employee_tax_profile (
             employee_id         VARCHAR(36) NOT NULL PRIMARY KEY,
@@ -230,10 +384,42 @@ function ensurePayrollTables(PDO $pdo): void {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
     ];
     foreach ($sqls as $sql) { try { $pdo->exec($sql); } catch (PDOException $e) {} }
-    $done = true;
+
+    // Columns added with commissions, unpaid leave and the 2024 tax reform
+    $cacheKey = 'pl_payroll_schema_v2';
+    if (!empty($_SESSION[$cacheKey])) return;
+    foreach ([
+        'unpaid_leave_days'      => 'DECIMAL(5,1) NOT NULL DEFAULT 0',
+        'unpaid_leave_deduction' => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+        'commission'             => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+        'nssf_tier1'             => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+        'nssf_tier2'             => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+        'mortgage_deduction'     => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+        'allowable_deductions'   => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+        'housing_relief'         => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+        'statutory_deductions'   => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+        'nita_employer'          => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+        'employer_cost'          => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+    ] as $col => $def) {
+        payrollEnsureColumn($pdo, 'payroll_entries', $col, $def);
+    }
+    $_SESSION[$cacheKey] = 1;
 }
 
-// ── Month name helper ──────────────────────────────────────────────────────
+/** The columns calculateFullPayroll() returns that are stored on an entry, in order. */
+function payrollEntryColumns(): array {
+    return [
+        'basic_salary', 'unpaid_leave_days', 'unpaid_leave_deduction',
+        'house_allowance', 'transport_allowance', 'medical_allowance', 'other_allowances', 'commission',
+        'gross_pay', 'nssf_employee', 'nssf_employer', 'nssf_tier1', 'nssf_tier2',
+        'shif', 'housing_levy', 'housing_levy_employer',
+        'mortgage_deduction', 'allowable_deductions', 'taxable_pay', 'paye_before_relief',
+        'personal_relief', 'insurance_relief', 'housing_relief', 'paye',
+        'helb', 'loan_deduction', 'advance_deduction', 'other_deductions',
+        'statutory_deductions', 'total_deductions', 'net_pay', 'nita_employer', 'employer_cost',
+    ];
+}
+
 function monthName(int $m): string {
     return date('F', mktime(0, 0, 0, $m, 1));
 }

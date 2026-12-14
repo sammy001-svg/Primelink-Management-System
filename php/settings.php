@@ -13,6 +13,7 @@ $pageTitle = "System Settings";
 
 $s = getSettings($pdo, [
     'company_name', 'company_email', 'company_phone', 'company_address', 'company_tagline', 'logo_url',
+    'kra_pin', 'nssf_employer_no', 'shif_employer_no', 'nita_employer_no',
     'currency_symbol', 'invoice_prefix', 'receipt_prefix', 'invoice_due_days', 'invoice_footer', 'fiscal_year_start', 'management_fee_rate',
     'letting_fee_rate', 'landlord_deposit_policy',
     'mpesa_shortcode', 'mpesa_consumer_key', 'mpesa_consumer_secret',
@@ -140,6 +141,20 @@ include __DIR__ . '/includes/sidebar.php';
                 <input type="text" name="company_tagline" value="<?php echo htmlspecialchars($s['company_tagline']); ?>"
                        class="field-input" placeholder="E.g. Premium Property Management">
                 <p class="text-[10px] text-slate-400 px-2">Shown beneath the company name on invoices.</p>
+            </div>
+
+            <div>
+                <p class="field-label">Employer statutory numbers</p>
+                <p class="text-[10px] text-slate-400 px-2 -mt-1 mb-3">Printed on payslips, P9 cards and the PAYE, NSSF, SHIF and NITA returns.</p>
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                    <?php foreach ([['kra_pin', 'KRA PIN', 'P051234567X'], ['nssf_employer_no', 'NSSF employer no.', ''],
+                                    ['shif_employer_no', 'SHA / SHIF employer code', ''], ['nita_employer_no', 'NITA registration', '']] as [$k, $l, $ph]): ?>
+                    <div class="space-y-2">
+                        <label class="field-label"><?php echo $l; ?></label>
+                        <input type="text" name="<?php echo $k; ?>" value="<?php echo htmlspecialchars($s[$k] ?? ''); ?>" class="field-input" placeholder="<?php echo $ph; ?>">
+                    </div>
+                    <?php endforeach; ?>
+                </div>
             </div>
 
             <div class="flex justify-end pt-2">

@@ -56,6 +56,17 @@ function ensureLeaveTables(PDO $pdo): void {
     ];
     foreach ($sqls as $sql) { try { $pdo->exec($sql); } catch (PDOException $e) {} }
 
+    // Whether a leave type is paid: unpaid leave is deducted from pay by payroll
+    try {
+        $c = $pdo->prepare("SELECT COUNT(*) FROM information_schema.columns
+                            WHERE table_schema = DATABASE() AND table_name = 'leave_types' AND column_name = 'is_paid'");
+        $c->execute();
+        if ((int)$c->fetchColumn() === 0) {
+            $pdo->exec("ALTER TABLE leave_types ADD COLUMN is_paid TINYINT(1) NOT NULL DEFAULT 1");
+            $pdo->exec("UPDATE leave_types SET is_paid = 0 WHERE LOWER(name) LIKE '%unpaid%'");
+        }
+    } catch (PDOException $e) {}
+
     // Seed default leave types if table is empty
     $count = (int)$pdo->query("SELECT COUNT(*) FROM leave_types")->fetchColumn();
     if ($count === 0) {
@@ -255,14 +266,15 @@ if ($action === 'save_leave_type') {
     $carry    = hrPostStr('carry_forward') === '1' ? 1 : 0;
     $reqApprv = hrPostStr('requires_approval', '1') === '1' ? 1 : 0;
     $order    = (int)hrPostStr('sort_order', '0');
+    $paid     = hrPostStr('is_paid') === '1' ? 1 : 0;
 
     if (!$name) { hrFlash($redirect, 'error', 'Leave type name required'); }
     if ($id) {
-        $pdo->prepare("UPDATE leave_types SET name=?,days_per_year=?,color=?,carry_forward=?,requires_approval=?,sort_order=? WHERE id=?")
-            ->execute([$name, $days, $color, $carry, $reqApprv, $order, $id]);
+        $pdo->prepare("UPDATE leave_types SET name=?,days_per_year=?,color=?,carry_forward=?,requires_approval=?,sort_order=?,is_paid=? WHERE id=?")
+            ->execute([$name, $days, $color, $carry, $reqApprv, $order, $paid, $id]);
     } else {
-        $pdo->prepare("INSERT INTO leave_types (id,name,days_per_year,color,carry_forward,requires_approval,sort_order) VALUES (?,?,?,?,?,?,?)")
-            ->execute([generateUUID(), $name, $days, $color, $carry, $reqApprv, $order]);
+        $pdo->prepare("INSERT INTO leave_types (id,name,days_per_year,color,carry_forward,requires_approval,sort_order,is_paid) VALUES (?,?,?,?,?,?,?,?)")
+            ->execute([generateUUID(), $name, $days, $color, $carry, $reqApprv, $order, $paid]);
     }
     hrFlash($redirect, 'success', 'Leave type saved');
 }

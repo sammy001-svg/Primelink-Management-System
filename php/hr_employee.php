@@ -808,16 +808,14 @@ include __DIR__ . '/includes/sidebar.php';
                 <div class="space-y-2">
                     <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">NSSF Scheme</label>
                     <select name="nssf_type" class="form-input w-full">
-                        <option value="new" <?php echo ($taxProfile['nssf_type'] ?? 'new') === 'new' ? 'selected' : ''; ?>>New (Tier I+II — 2023)</option>
-                        <option value="old" <?php echo ($taxProfile['nssf_type'] ?? 'new') === 'old' ? 'selected' : ''; ?>>Old (KSh 200 flat)</option>
+                        <option value="new" <?php echo ($taxProfile['nssf_type'] ?? 'new') === 'new' ? 'selected' : ''; ?>>NSSF Act 2013 — Tier I + II at the limits for each pay month</option>
+                        <option value="old" <?php echo ($taxProfile['nssf_type'] ?? 'new') === 'old' ? 'selected' : ''; ?>>Old scheme (KSh 200 flat)</option>
                     </select>
                 </div>
                 <div class="space-y-2">
                     <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Health Levy</label>
-                    <select name="use_shif" class="form-input w-full">
-                        <option value="1" <?php echo ($taxProfile['use_shif'] ?? 1) ? 'selected' : ''; ?>>SHIF (2.75% of gross)</option>
-                        <option value="0" <?php echo !($taxProfile['use_shif'] ?? 1) ? 'selected' : ''; ?>>Old NHIF (tiered)</option>
-                    </select>
+                    <input type="hidden" name="use_shif" value="1">
+                    <div class="form-input w-full" style="background:var(--surface-sunk)">SHIF 2.75% of gross (min KSh 300) — NHIF bands for months before Oct 2024</div>
                 </div>
             </div>
 
@@ -847,7 +845,7 @@ include __DIR__ . '/includes/sidebar.php';
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
                     <?php foreach ([
                         ['helb_amount',  'HELB (monthly)'],
-                        ['loan_amount',  'Loan Repayment'],
+                        ['loan_amount',  'Fixed loan deduction'],
                     ] as [$fname, $flabel]): ?>
                     <div class="space-y-2">
                         <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1"><?php echo $flabel; ?></label>
@@ -857,11 +855,16 @@ include __DIR__ . '/includes/sidebar.php';
                     </div>
                     <?php endforeach; ?>
                 </div>
+                <p class="text-[10.5px] text-slate-400 mt-2 px-1">
+                    Staff loans and salary advances are better kept in
+                    <a href="payroll.php?tab=loans" class="text-green-600 font-bold hover:underline">Payroll → Staff loans</a>,
+                    where balances are tracked; once a loan is there this fixed amount is no longer deducted.
+                </p>
             </div>
 
             <!-- Relief amounts -->
             <div>
-                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Tax Relief (monthly amounts)</p>
+                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Reliefs &amp; allowable deductions (monthly amounts)</p>
                 <div class="grid grid-cols-2 gap-4">
                     <div class="space-y-2">
                         <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Insurance Premiums (15% relief)</label>
@@ -870,7 +873,7 @@ include __DIR__ . '/includes/sidebar.php';
                                class="form-input w-full" placeholder="Total premium paid">
                     </div>
                     <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Mortgage Interest (max KSh 25,000)</label>
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Mortgage Interest (deductible to KSh 30,000)</label>
                         <input type="number" name="mortgage_interest" step="0.01" min="0"
                                value="<?php echo number_format((float)($taxProfile['mortgage_interest'] ?? 0), 2, '.', ''); ?>"
                                class="form-input w-full">

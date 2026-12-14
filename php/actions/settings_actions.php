@@ -22,6 +22,11 @@ if ($action === 'save_company') {
         'company_phone'   => trim($_POST['company_phone']   ?? ''),
         'company_address' => trim($_POST['company_address'] ?? ''),
         'company_tagline' => trim($_POST['company_tagline'] ?? ''),
+        // Employer numbers printed on payslips, P9s and statutory returns
+        'kra_pin'          => strtoupper(trim($_POST['kra_pin']          ?? '')),
+        'nssf_employer_no' => trim($_POST['nssf_employer_no'] ?? ''),
+        'shif_employer_no' => trim($_POST['shif_employer_no'] ?? ''),
+        'nita_employer_no' => trim($_POST['nita_employer_no'] ?? ''),
     ]);
     echo json_encode(['success' => true, 'message' => 'Company profile saved.']);
     exit;
