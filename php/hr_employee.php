@@ -268,140 +268,57 @@ include __DIR__ . '/includes/sidebar.php';
 
     <!-- ═══════════════════════ PROFILE TAB ═══════════════════════ -->
     <div id="tab-profile" class="tab-panel <?php echo $activeTab !== 'profile' ? 'hidden' : ''; ?>">
-        <form action="actions/hr_actions.php" method="POST" class="glass-card p-8 space-y-8">
-            <input type="hidden" name="action" value="update_profile">
-            <input type="hidden" name="employee_id" value="<?php echo $empId; ?>">
-            <input type="hidden" name="_redirect" value="../hr_employee.php?id=<?php echo urlencode($empId); ?>">
-
-            <!-- Personal Info -->
-            <div>
-                <h3 class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-5">Personal Information</h3>
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Full Name</label>
-                        <input type="text" name="full_name" required value="<?php echo htmlspecialchars($emp['full_name']); ?>" class="form-input w-full">
-                    </div>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Staff No.</label>
-                        <input type="text" name="staff_no" value="<?php echo htmlspecialchars($emp['staff_no'] ?? ''); ?>" placeholder="e.g. EMP-001" class="form-input w-full">
-                    </div>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">National ID No.</label>
-                        <input type="text" name="id_number" value="<?php echo htmlspecialchars($emp['id_number'] ?? ''); ?>" placeholder="ID number" class="form-input w-full">
-                    </div>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Email</label>
-                        <input type="email" name="email" value="<?php echo htmlspecialchars($emp['email']); ?>" class="form-input w-full">
-                    </div>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Phone</label>
-                        <input type="text" name="phone" value="<?php echo htmlspecialchars($emp['phone'] ?? ''); ?>" placeholder="+254 7xx xxx xxx" class="form-input w-full">
-                    </div>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Date of Birth</label>
-                        <input type="date" name="date_of_birth" value="<?php echo $emp['date_of_birth'] ?? ''; ?>" class="form-input w-full">
-                    </div>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Gender</label>
-                        <select name="gender" class="form-input w-full">
-                            <option value="">— Select —</option>
-                            <?php foreach (['Male','Female','Other'] as $g): ?>
-                            <option value="<?php echo $g; ?>" <?php echo ($emp['gender'] ?? '') === $g ? 'selected' : ''; ?>><?php echo $g; ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Hometown</label>
-                        <input type="text" name="hometown" value="<?php echo htmlspecialchars($emp['hometown'] ?? ''); ?>" placeholder="e.g. Kisumu" class="form-input w-full">
-                    </div>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Alternative Phone</label>
-                        <input type="text" name="alt_phone" value="<?php echo htmlspecialchars($emp['alt_phone'] ?? ''); ?>" class="form-input w-full">
-                    </div>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Marital Status</label>
-                        <select name="marital_status" class="form-input w-full">
-                            <option value="">— Select —</option>
-                            <?php foreach (['Single','Married','Divorced','Widowed'] as $ms): ?>
-                            <option value="<?php echo $ms; ?>" <?php echo ($emp['marital_status'] ?? '') === $ms ? 'selected' : ''; ?>><?php echo $ms; ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Postal Address</label>
-                        <input type="text" name="postal_address" value="<?php echo htmlspecialchars($emp['postal_address'] ?? ''); ?>" placeholder="P.O. Box 123 - 00100" class="form-input w-full">
-                    </div>
-                </div>
-                <div class="mt-5 space-y-2">
-                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Physical Address</label>
-                    <textarea name="physical_address" rows="2" placeholder="House No., Street, Estate, Town" class="form-input w-full resize-none"><?php echo htmlspecialchars($emp['physical_address'] ?? ''); ?></textarea>
-                </div>
+        <?php
+        $hrVal = fn($v, $empty = 'Not recorded') => ($v = trim((string)$v)) !== '' ? htmlspecialchars($v) : '<span style="color:var(--text-subtle)">' . $empty . '</span>';
+        $hrDate = fn($d) => !empty($d) ? date('d M Y', strtotime($d)) : '';
+        $hrCard = function (string $title, array $rows, bool $edit) {
+            echo '<div class="glass-card">'
+               . '<div class="card-head"><h3>' . $title . '</h3>'
+               . ($edit ? '<button type="button" class="btn-ghost text-xs" onclick="openModal(\'empProfileModal\')">Edit</button>' : '')
+               . '</div><dl class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">';
+            foreach ($rows as [$k, $v, $wide]) {
+                echo '<div class="px-5 py-3.5' . ($wide ? ' sm:col-span-2 lg:col-span-3' : '') . '" style="border-bottom:1px solid var(--border)">'
+                   . '<dt class="text-xs" style="color:var(--text-subtle)">' . $k . '</dt>'
+                   . '<dd class="text-sm font-medium mt-0.5" style="color:var(--text)">' . $v . '</dd></div>';
+            }
+            echo '</dl></div>';
+        };
+        ?>
+        <div class="space-y-6">
+            <div class="flex justify-end">
+                <button type="button" class="btn-primary" onclick="openModal('empProfileModal')">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                    Edit profile
+                </button>
             </div>
-
-            <!-- Employment Info -->
-            <div class="border-t border-slate-100 dark:border-slate-800 pt-8">
-                <h3 class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-5">Employment Details</h3>
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Job Title</label>
-                        <input type="text" name="role_title" value="<?php echo htmlspecialchars($emp['role'] ?? ''); ?>" placeholder="e.g. Property Manager" class="form-input w-full">
-                    </div>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Department</label>
-                        <input type="text" name="department" value="<?php echo htmlspecialchars($emp['department'] ?? ''); ?>" placeholder="e.g. Operations" class="form-input w-full">
-                    </div>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Employment Status</label>
-                        <select name="employment_status" id="empStatusSel" onchange="toggleContractDate()" class="form-input w-full">
-                            <?php foreach (HR_EMPLOYMENT_STATUSES as $es): ?>
-                            <option value="<?php echo $es; ?>" <?php echo ($emp['employment_status'] ?? 'Permanent') === $es ? 'selected' : ''; ?>><?php echo $es; ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div class="space-y-2" id="contractDateWrap" style="<?php echo isFixedTerm($emp['employment_status'] ?? '') ? '' : 'display:none'; ?>">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Contract End Date</label>
-                        <input type="date" name="contract_end_date" value="<?php echo $emp['contract_end_date'] ?? ''; ?>" class="form-input w-full">
-                    </div>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Hire Date</label>
-                        <input type="date" name="hire_date" value="<?php echo $emp['hire_date'] ? date('Y-m-d', strtotime($emp['hire_date'])) : ''; ?>" class="form-input w-full">
-                    </div>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Contract Start</label>
-                        <input type="date" name="contract_start_date" value="<?php echo $emp['contract_start_date'] ?? ''; ?>" class="form-input w-full">
-                    </div>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Reports To</label>
-                        <input type="text" name="reports_to" value="<?php echo htmlspecialchars($emp['reports_to'] ?? ''); ?>" placeholder="Line manager" class="form-input w-full">
-                    </div>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Work Location</label>
-                        <input type="text" name="work_location" value="<?php echo htmlspecialchars($emp['work_location'] ?? ''); ?>" placeholder="e.g. Head Office" class="form-input w-full">
-                    </div>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Current Salary (<?php echo $currency; ?>)</label>
-                        <input type="number" name="salary" step="0.01" value="<?php echo $emp['salary'] ?? ''; ?>" class="form-input w-full">
-                    </div>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Record Status</label>
-                        <select name="status" class="form-input w-full">
-                            <option value="Active"   <?php echo ($emp['status'] ?? '') === 'Active'   ? 'selected' : ''; ?>>Active</option>
-                            <option value="Inactive" <?php echo ($emp['status'] ?? '') === 'Inactive' ? 'selected' : ''; ?>>Inactive</option>
-                            <option value="Resigned" <?php echo ($emp['status'] ?? '') === 'Resigned' ? 'selected' : ''; ?>>Resigned</option>
-                            <option value="Terminated" <?php echo ($emp['status'] ?? '') === 'Terminated' ? 'selected' : ''; ?>>Terminated</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="mt-5 space-y-2">
-                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Internal Notes</label>
-                    <textarea name="notes" rows="2" class="form-input w-full resize-none" placeholder="Anything worth recording about this employee…"><?php echo htmlspecialchars($emp['notes'] ?? ''); ?></textarea>
-                </div>
-            </div>
-
-            <div class="flex justify-end pt-2">
-                <button type="submit" class="btn-primary px-10 py-3">Save Changes</button>
-            </div>
-        </form>
+            <?php $hrCard('Personal information', [
+                ['Full name', $hrVal($emp['full_name'] ?? ''), false],
+                ['Staff no.', $hrVal($emp['staff_no'] ?? ''), false],
+                ['National ID no.', $hrVal($emp['id_number'] ?? ''), false],
+                ['Email', $hrVal($emp['email'] ?? ''), false],
+                ['Phone', $hrVal($emp['phone'] ?? ''), false],
+                ['Alternative phone', $hrVal($emp['alt_phone'] ?? ''), false],
+                ['Date of birth', $hrVal($hrDate($emp['date_of_birth'] ?? '')), false],
+                ['Gender', $hrVal($emp['gender'] ?? ''), false],
+                ['Marital status', $hrVal($emp['marital_status'] ?? ''), false],
+                ['Hometown', $hrVal($emp['hometown'] ?? ''), false],
+                ['Postal address', $hrVal($emp['postal_address'] ?? ''), false],
+                ['Physical address', $hrVal($emp['physical_address'] ?? ''), false],
+            ], true); ?>
+            <?php $hrCard('Employment details', array_values(array_filter([
+                ['Job title', $hrVal($emp['role'] ?? ''), false],
+                ['Department', $hrVal($emp['department'] ?? ''), false],
+                ['Employment status', $hrVal($emp['employment_status'] ?? ''), false],
+                isFixedTerm($emp['employment_status'] ?? '') ? ['Contract end date', $hrVal($hrDate($emp['contract_end_date'] ?? '')), false] : null,
+                ['Hire date', $hrVal($hrDate($emp['hire_date'] ?? '')), false],
+                ['Contract start', $hrVal($hrDate($emp['contract_start_date'] ?? '')), false],
+                ['Reports to', $hrVal($emp['reports_to'] ?? ''), false],
+                ['Work location', $hrVal($emp['work_location'] ?? ''), false],
+                ['Current salary', $hrVal(isset($emp['salary']) && $emp['salary'] !== '' ? $currency . ' ' . number_format((float)$emp['salary'], 2) : ''), false],
+                ['Record status', $hrVal($emp['status'] ?? ''), false],
+                ['Internal notes', $hrVal($emp['notes'] ?? '', 'None'), true],
+            ])), true); ?>
+        </div>
     </div>
 
     <!-- ═══════════════════════ DOCUMENTS TAB ═══════════════════════ -->
@@ -780,111 +697,37 @@ include __DIR__ . '/includes/sidebar.php';
 <div id="tab-payroll" class="tab-panel <?php echo $activeTab !== 'payroll' ? 'hidden' : ''; ?>">
 
     <!-- Tax / Statutory Profile -->
-    <div class="glass-card p-8 mb-6">
-        <h3 class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-5">Statutory & Tax Profile</h3>
-        <form action="actions/payroll_actions.php" method="POST" class="space-y-6">
-            <input type="hidden" name="action" value="save_tax_profile">
-            <input type="hidden" name="employee_id" value="<?php echo $empId; ?>">
-            <input type="hidden" name="_redirect" value="../hr_employee.php?id=<?php echo urlencode($empId); ?>&tab=payroll&success=tax_profile_saved">
-
-            <!-- IDs -->
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-5">
-                <div class="space-y-2">
-                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">KRA PIN</label>
-                    <input type="text" name="kra_pin" value="<?php echo htmlspecialchars($taxProfile['kra_pin'] ?? ''); ?>" placeholder="A0123456789B" class="form-input w-full">
-                </div>
-                <div class="space-y-2">
-                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">NSSF Member No.</label>
-                    <input type="text" name="nssf_number" value="<?php echo htmlspecialchars($taxProfile['nssf_number'] ?? ''); ?>" class="form-input w-full">
-                </div>
-                <div class="space-y-2">
-                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">SHIF/NHIF No.</label>
-                    <input type="text" name="shif_number" value="<?php echo htmlspecialchars($taxProfile['shif_number'] ?? ''); ?>" class="form-input w-full">
-                </div>
-            </div>
-
-            <!-- Deduction type toggles -->
-            <div class="grid grid-cols-2 gap-5">
-                <div class="space-y-2">
-                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">NSSF Scheme</label>
-                    <select name="nssf_type" class="form-input w-full">
-                        <option value="new" <?php echo ($taxProfile['nssf_type'] ?? 'new') === 'new' ? 'selected' : ''; ?>>NSSF Act 2013 — Tier I + II at the limits for each pay month</option>
-                        <option value="old" <?php echo ($taxProfile['nssf_type'] ?? 'new') === 'old' ? 'selected' : ''; ?>>Old scheme (KSh 200 flat)</option>
-                    </select>
-                </div>
-                <div class="space-y-2">
-                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Health Levy</label>
-                    <input type="hidden" name="use_shif" value="1">
-                    <div class="form-input w-full" style="background:var(--surface-sunk)">SHIF 2.75% of gross (min KSh 300) — NHIF bands for months before Oct 2024</div>
-                </div>
-            </div>
-
-            <!-- Regular allowances -->
+    <?php
+    $txMoney = fn($k) => number_format((float)($taxProfile[$k] ?? 0), 2);
+    $txAllow = (float)($taxProfile['house_allowance'] ?? 0) + (float)($taxProfile['transport_allowance'] ?? 0)
+             + (float)($taxProfile['medical_allowance'] ?? 0) + (float)($taxProfile['other_allowances'] ?? 0);
+    $txText  = fn($k) => ($v = trim((string)($taxProfile[$k] ?? ''))) !== '' ? htmlspecialchars($v) : '<span style="color:var(--text-subtle)">Not recorded</span>';
+    ?>
+    <div class="glass-card mb-6">
+        <div class="card-head">
             <div>
-                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Regular Allowances (added to basic salary each month)</p>
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                    <?php foreach ([
-                        ['house_allowance',     'House Allowance'],
-                        ['transport_allowance', 'Transport Allow.'],
-                        ['medical_allowance',   'Medical Allow.'],
-                        ['other_allowances',    'Other Allowances'],
-                    ] as [$fname, $flabel]): ?>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1"><?php echo $flabel; ?></label>
-                        <input type="number" name="<?php echo $fname; ?>" step="0.01" min="0"
-                               value="<?php echo number_format((float)($taxProfile[$fname] ?? 0), 2, '.', ''); ?>"
-                               class="form-input w-full">
-                    </div>
-                    <?php endforeach; ?>
-                </div>
+                <h3>Statutory &amp; tax profile</h3>
+                <p class="text-xs" style="color:var(--text-muted)">Used every month to work out PAYE, NSSF, SHIF and the Housing Levy.</p>
             </div>
-
-            <!-- Recurring deductions -->
-            <div>
-                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Recurring Monthly Deductions</p>
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                    <?php foreach ([
-                        ['helb_amount',  'HELB (monthly)'],
-                        ['loan_amount',  'Fixed loan deduction'],
-                    ] as [$fname, $flabel]): ?>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1"><?php echo $flabel; ?></label>
-                        <input type="number" name="<?php echo $fname; ?>" step="0.01" min="0"
-                               value="<?php echo number_format((float)($taxProfile[$fname] ?? 0), 2, '.', ''); ?>"
-                               class="form-input w-full">
-                    </div>
-                    <?php endforeach; ?>
-                </div>
-                <p class="text-[10.5px] text-slate-400 mt-2 px-1">
-                    Staff loans and salary advances are better kept in
-                    <a href="payroll.php?tab=loans" class="text-green-600 font-bold hover:underline">Payroll → Staff loans</a>,
-                    where balances are tracked; once a loan is there this fixed amount is no longer deducted.
-                </p>
+            <button type="button" class="btn-primary" onclick="openModal('empTaxModal')">Edit tax profile</button>
+        </div>
+        <dl class="grid grid-cols-2 lg:grid-cols-4">
+            <?php foreach ([
+                ['KRA PIN', $txText('kra_pin')],
+                ['NSSF member no.', $txText('nssf_number')],
+                ['SHIF / NHIF no.', $txText('shif_number')],
+                ['NSSF scheme', ($taxProfile['nssf_type'] ?? 'new') === 'old' ? 'Old scheme (KSh 200 flat)' : 'NSSF Act 2013 (Tier I + II)'],
+                ['Allowances / month', $currency . ' ' . number_format($txAllow, 2)],
+                ['HELB / month', $currency . ' ' . $txMoney('helb_amount')],
+                ['Fixed loan deduction', $currency . ' ' . $txMoney('loan_amount')],
+                ['Insurance premiums', $currency . ' ' . $txMoney('insurance_premiums')],
+            ] as [$k, $v]): ?>
+            <div class="px-5 py-3.5" style="border-bottom:1px solid var(--border)">
+                <dt class="text-xs" style="color:var(--text-subtle)"><?php echo $k; ?></dt>
+                <dd class="text-sm font-medium mt-0.5" style="color:var(--text)"><?php echo $v; ?></dd>
             </div>
-
-            <!-- Relief amounts -->
-            <div>
-                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Reliefs &amp; allowable deductions (monthly amounts)</p>
-                <div class="grid grid-cols-2 gap-4">
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Insurance Premiums (15% relief)</label>
-                        <input type="number" name="insurance_premiums" step="0.01" min="0"
-                               value="<?php echo number_format((float)($taxProfile['insurance_premiums'] ?? 0), 2, '.', ''); ?>"
-                               class="form-input w-full" placeholder="Total premium paid">
-                    </div>
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Mortgage Interest (deductible to KSh 30,000)</label>
-                        <input type="number" name="mortgage_interest" step="0.01" min="0"
-                               value="<?php echo number_format((float)($taxProfile['mortgage_interest'] ?? 0), 2, '.', ''); ?>"
-                               class="form-input w-full">
-                    </div>
-                </div>
-            </div>
-
-            <div class="pt-2">
-                <button type="submit" class="btn-green px-8 py-2.5">Save Tax Profile</button>
-            </div>
-        </form>
+            <?php endforeach; ?>
+        </dl>
     </div>
 
     <!-- Payslip history -->
@@ -1627,6 +1470,260 @@ function openRepayLoan(loanId, balance) {
             <button type="submit" class="w-full py-3 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white font-black uppercase tracking-widest text-xs transition-all">
                 Issue Warning
             </button>
+        </form>
+    </div>
+</div>
+
+<!-- ── Employee pop-ups ── -->
+<div id="empProfileModal" class="modal-overlay" style="display:none;">
+    <div class="modal-card max-w-3xl">
+        <button type="button" onclick="closeModal('empProfileModal')" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+        <h2>Edit employee profile</h2>
+        <p><?php echo htmlspecialchars($emp['full_name'] ?? 'Employee'); ?> — personal and employment details.</p>
+                <form action="actions/hr_actions.php" method="POST" class="space-y-8">
+            <input type="hidden" name="action" value="update_profile">
+            <input type="hidden" name="employee_id" value="<?php echo $empId; ?>">
+            <input type="hidden" name="_redirect" value="../hr_employee.php?id=<?php echo urlencode($empId); ?>">
+
+            <!-- Personal Info -->
+            <div>
+                <h3 class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-5">Personal Information</h3>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Full Name</label>
+                        <input type="text" name="full_name" required value="<?php echo htmlspecialchars($emp['full_name']); ?>" class="form-input w-full">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Staff No.</label>
+                        <input type="text" name="staff_no" value="<?php echo htmlspecialchars($emp['staff_no'] ?? ''); ?>" placeholder="e.g. EMP-001" class="form-input w-full">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">National ID No.</label>
+                        <input type="text" name="id_number" value="<?php echo htmlspecialchars($emp['id_number'] ?? ''); ?>" placeholder="ID number" class="form-input w-full">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Email</label>
+                        <input type="email" name="email" value="<?php echo htmlspecialchars($emp['email']); ?>" class="form-input w-full">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Phone</label>
+                        <input type="text" name="phone" value="<?php echo htmlspecialchars($emp['phone'] ?? ''); ?>" placeholder="+254 7xx xxx xxx" class="form-input w-full">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Date of Birth</label>
+                        <input type="date" name="date_of_birth" value="<?php echo $emp['date_of_birth'] ?? ''; ?>" class="form-input w-full">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Gender</label>
+                        <select name="gender" class="form-input w-full">
+                            <option value="">— Select —</option>
+                            <?php foreach (['Male','Female','Other'] as $g): ?>
+                            <option value="<?php echo $g; ?>" <?php echo ($emp['gender'] ?? '') === $g ? 'selected' : ''; ?>><?php echo $g; ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Hometown</label>
+                        <input type="text" name="hometown" value="<?php echo htmlspecialchars($emp['hometown'] ?? ''); ?>" placeholder="e.g. Kisumu" class="form-input w-full">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Alternative Phone</label>
+                        <input type="text" name="alt_phone" value="<?php echo htmlspecialchars($emp['alt_phone'] ?? ''); ?>" class="form-input w-full">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Marital Status</label>
+                        <select name="marital_status" class="form-input w-full">
+                            <option value="">— Select —</option>
+                            <?php foreach (['Single','Married','Divorced','Widowed'] as $ms): ?>
+                            <option value="<?php echo $ms; ?>" <?php echo ($emp['marital_status'] ?? '') === $ms ? 'selected' : ''; ?>><?php echo $ms; ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Postal Address</label>
+                        <input type="text" name="postal_address" value="<?php echo htmlspecialchars($emp['postal_address'] ?? ''); ?>" placeholder="P.O. Box 123 - 00100" class="form-input w-full">
+                    </div>
+                </div>
+                <div class="mt-5 space-y-2">
+                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Physical Address</label>
+                    <textarea name="physical_address" rows="2" placeholder="House No., Street, Estate, Town" class="form-input w-full resize-none"><?php echo htmlspecialchars($emp['physical_address'] ?? ''); ?></textarea>
+                </div>
+            </div>
+
+            <!-- Employment Info -->
+            <div class="border-t border-slate-100 dark:border-slate-800 pt-8">
+                <h3 class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-5">Employment Details</h3>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Job Title</label>
+                        <input type="text" name="role_title" value="<?php echo htmlspecialchars($emp['role'] ?? ''); ?>" placeholder="e.g. Property Manager" class="form-input w-full">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Department</label>
+                        <input type="text" name="department" value="<?php echo htmlspecialchars($emp['department'] ?? ''); ?>" placeholder="e.g. Operations" class="form-input w-full">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Employment Status</label>
+                        <select name="employment_status" id="empStatusSel" onchange="toggleContractDate()" class="form-input w-full">
+                            <?php foreach (HR_EMPLOYMENT_STATUSES as $es): ?>
+                            <option value="<?php echo $es; ?>" <?php echo ($emp['employment_status'] ?? 'Permanent') === $es ? 'selected' : ''; ?>><?php echo $es; ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="space-y-2" id="contractDateWrap" style="<?php echo isFixedTerm($emp['employment_status'] ?? '') ? '' : 'display:none'; ?>">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Contract End Date</label>
+                        <input type="date" name="contract_end_date" value="<?php echo $emp['contract_end_date'] ?? ''; ?>" class="form-input w-full">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Hire Date</label>
+                        <input type="date" name="hire_date" value="<?php echo $emp['hire_date'] ? date('Y-m-d', strtotime($emp['hire_date'])) : ''; ?>" class="form-input w-full">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Contract Start</label>
+                        <input type="date" name="contract_start_date" value="<?php echo $emp['contract_start_date'] ?? ''; ?>" class="form-input w-full">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Reports To</label>
+                        <input type="text" name="reports_to" value="<?php echo htmlspecialchars($emp['reports_to'] ?? ''); ?>" placeholder="Line manager" class="form-input w-full">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Work Location</label>
+                        <input type="text" name="work_location" value="<?php echo htmlspecialchars($emp['work_location'] ?? ''); ?>" placeholder="e.g. Head Office" class="form-input w-full">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Current Salary (<?php echo $currency; ?>)</label>
+                        <input type="number" name="salary" step="0.01" value="<?php echo $emp['salary'] ?? ''; ?>" class="form-input w-full">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Record Status</label>
+                        <select name="status" class="form-input w-full">
+                            <option value="Active"   <?php echo ($emp['status'] ?? '') === 'Active'   ? 'selected' : ''; ?>>Active</option>
+                            <option value="Inactive" <?php echo ($emp['status'] ?? '') === 'Inactive' ? 'selected' : ''; ?>>Inactive</option>
+                            <option value="Resigned" <?php echo ($emp['status'] ?? '') === 'Resigned' ? 'selected' : ''; ?>>Resigned</option>
+                            <option value="Terminated" <?php echo ($emp['status'] ?? '') === 'Terminated' ? 'selected' : ''; ?>>Terminated</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="mt-5 space-y-2">
+                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Internal Notes</label>
+                    <textarea name="notes" rows="2" class="form-input w-full resize-none" placeholder="Anything worth recording about this employee…"><?php echo htmlspecialchars($emp['notes'] ?? ''); ?></textarea>
+                </div>
+            </div>
+
+            <div class="flex justify-end pt-2">
+                <button type="submit" class="btn-primary px-10 py-3">Save Changes</button>
+            </div>
+        </form>
+
+    </div>
+</div>
+<div id="empTaxModal" class="modal-overlay" style="display:none;">
+    <div class="modal-card max-w-2xl">
+        <button type="button" onclick="closeModal('empTaxModal')" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+        <h2>Edit tax profile</h2>
+        <p><?php echo htmlspecialchars($emp['full_name'] ?? 'Employee'); ?> — statutory numbers, allowances, deductions and reliefs.</p>
+                <form action="actions/payroll_actions.php" method="POST" class="space-y-6">
+            <input type="hidden" name="action" value="save_tax_profile">
+            <input type="hidden" name="employee_id" value="<?php echo $empId; ?>">
+            <input type="hidden" name="_redirect" value="../hr_employee.php?id=<?php echo urlencode($empId); ?>&tab=payroll&success=tax_profile_saved">
+
+            <!-- IDs -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-5">
+                <div class="space-y-2">
+                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">KRA PIN</label>
+                    <input type="text" name="kra_pin" value="<?php echo htmlspecialchars($taxProfile['kra_pin'] ?? ''); ?>" placeholder="A0123456789B" class="form-input w-full">
+                </div>
+                <div class="space-y-2">
+                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">NSSF Member No.</label>
+                    <input type="text" name="nssf_number" value="<?php echo htmlspecialchars($taxProfile['nssf_number'] ?? ''); ?>" class="form-input w-full">
+                </div>
+                <div class="space-y-2">
+                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">SHIF/NHIF No.</label>
+                    <input type="text" name="shif_number" value="<?php echo htmlspecialchars($taxProfile['shif_number'] ?? ''); ?>" class="form-input w-full">
+                </div>
+            </div>
+
+            <!-- Deduction type toggles -->
+            <div class="grid grid-cols-2 gap-5">
+                <div class="space-y-2">
+                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">NSSF Scheme</label>
+                    <select name="nssf_type" class="form-input w-full">
+                        <option value="new" <?php echo ($taxProfile['nssf_type'] ?? 'new') === 'new' ? 'selected' : ''; ?>>NSSF Act 2013 — Tier I + II at the limits for each pay month</option>
+                        <option value="old" <?php echo ($taxProfile['nssf_type'] ?? 'new') === 'old' ? 'selected' : ''; ?>>Old scheme (KSh 200 flat)</option>
+                    </select>
+                </div>
+                <div class="space-y-2">
+                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Health Levy</label>
+                    <input type="hidden" name="use_shif" value="1">
+                    <div class="form-input w-full" style="background:var(--surface-sunk)">SHIF 2.75% of gross (min KSh 300) — NHIF bands for months before Oct 2024</div>
+                </div>
+            </div>
+
+            <!-- Regular allowances -->
+            <div>
+                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Regular Allowances (added to basic salary each month)</p>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                    <?php foreach ([
+                        ['house_allowance',     'House Allowance'],
+                        ['transport_allowance', 'Transport Allow.'],
+                        ['medical_allowance',   'Medical Allow.'],
+                        ['other_allowances',    'Other Allowances'],
+                    ] as [$fname, $flabel]): ?>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1"><?php echo $flabel; ?></label>
+                        <input type="number" name="<?php echo $fname; ?>" step="0.01" min="0"
+                               value="<?php echo number_format((float)($taxProfile[$fname] ?? 0), 2, '.', ''); ?>"
+                               class="form-input w-full">
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+
+            <!-- Recurring deductions -->
+            <div>
+                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Recurring Monthly Deductions</p>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                    <?php foreach ([
+                        ['helb_amount',  'HELB (monthly)'],
+                        ['loan_amount',  'Fixed loan deduction'],
+                    ] as [$fname, $flabel]): ?>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1"><?php echo $flabel; ?></label>
+                        <input type="number" name="<?php echo $fname; ?>" step="0.01" min="0"
+                               value="<?php echo number_format((float)($taxProfile[$fname] ?? 0), 2, '.', ''); ?>"
+                               class="form-input w-full">
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+                <p class="text-[10.5px] text-slate-400 mt-2 px-1">
+                    Staff loans and salary advances are better kept in
+                    <a href="payroll.php?tab=loans" class="text-green-600 font-bold hover:underline">Payroll → Staff loans</a>,
+                    where balances are tracked; once a loan is there this fixed amount is no longer deducted.
+                </p>
+            </div>
+
+            <!-- Relief amounts -->
+            <div>
+                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Reliefs &amp; allowable deductions (monthly amounts)</p>
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Insurance Premiums (15% relief)</label>
+                        <input type="number" name="insurance_premiums" step="0.01" min="0"
+                               value="<?php echo number_format((float)($taxProfile['insurance_premiums'] ?? 0), 2, '.', ''); ?>"
+                               class="form-input w-full" placeholder="Total premium paid">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Mortgage Interest (deductible to KSh 30,000)</label>
+                        <input type="number" name="mortgage_interest" step="0.01" min="0"
+                               value="<?php echo number_format((float)($taxProfile['mortgage_interest'] ?? 0), 2, '.', ''); ?>"
+                               class="form-input w-full">
+                    </div>
+                </div>
+            </div>
+
+            <div class="pt-2">
+                <button type="submit" class="btn-green px-8 py-2.5">Save Tax Profile</button>
+            </div>
         </form>
     </div>
 </div>

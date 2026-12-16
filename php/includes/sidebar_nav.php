@@ -127,7 +127,7 @@ if ($user_role === 'tenant') {
 ?>
 
 <?php foreach ($nav_sections as $section): ?>
-<div class="mb-5">
+<div>
     <p class="nav-section-title"><?php echo $section['title']; ?></p>
     <div class="space-y-0.5">
         <?php foreach ($section['links'] as $link):
@@ -142,8 +142,10 @@ if ($user_role === 'tenant') {
         ?>
         <div>
             <?php if ($hasSubLinks): ?>
-                <button onclick="toggleSubMenu(this)"
+                <button type="button" onclick="toggleSubMenu(this)"
                     class="w-full sidebar-link <?php echo $isParentActive ? 'active' : ''; ?> flex justify-between items-center"
+                    aria-expanded="<?php echo $isParentActive ? 'true' : 'false'; ?>"
+                    data-href="<?php echo htmlspecialchars($link['sub_links'][0]['href']); ?>"
                     data-label="<?php echo htmlspecialchars($link['label']); ?>">
                     <div class="flex items-center gap-2.5 min-w-0">
                         <span class="sidebar-icon-wrap"><?php echo $link['icon']; ?></span>

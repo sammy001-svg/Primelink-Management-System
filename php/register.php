@@ -12,6 +12,7 @@ if (isLoggedIn()) {
 }
 
 $error = null;
+$success = false;
 $generatedId = null;
 
 // Proactive Schema Repair for Units table
@@ -262,24 +263,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 ?>
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0b1222">
     <title>Register | Primelink Management System</title>
+    <script>try { if (localStorage.getItem('theme') === 'dark') document.documentElement.classList.add('dark'); } catch (e) {}</script>
     <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="css/style.css">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css?v=4.0">
     <script>
         tailwind.config = {
             darkMode: 'class',
             theme: {
                 extend: {
-                    colors: { 
-                        'accent-green': '#22c55e',
-                        'accent-orange': '#f97316'
-                    },
-                    fontFamily: { sans: ['Inter', 'sans-serif'], heading: ['Outfit', 'sans-serif'] }
+                    colors: { 'accent-green': '#059669', 'accent-orange': '#c2410c' },
+                    fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'], heading: ['Inter', 'system-ui', 'sans-serif'] },
+                    fontWeight: { bold: '600', extrabold: '650', black: '650' },
+                    letterSpacing: { widest: '0.05em' },
+                    borderRadius: { xl: '11px', '2xl': '14px', '3xl': '18px' }
                 }
             }
         }
@@ -295,24 +297,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <body class="bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-50 min-h-screen font-sans antialiased selection:bg-accent-green/30">
     <div class="min-h-screen grid grid-cols-1 lg:grid-cols-12">
         <!-- Marketing Side -->
-        <div class="hidden lg:flex lg:col-span-5 xl:col-span-6 overflow-hidden bg-slate-900 h-screen sticky top-0">
-            <div class="absolute inset-0 z-0">
-                <img src="https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?q=80&w=1200" alt="Real Estate" class="w-full h-full object-cover opacity-40">
-                <div class="absolute inset-0 bg-linear-to-br from-green-600/20 to-orange-600/20 mix-blend-multiply opacity-60"></div>
-                <div class="absolute inset-0 bg-linear-to-t from-slate-950 via-slate-900/60 to-transparent"></div>
-            </div>
-            <div class="relative z-10 w-full h-full flex flex-col justify-between p-16">
-                <div class="flex items-center gap-3">
-                    <div class="p-3 bg-white/10 backdrop-blur-xl rounded-2xl border border-white/20 text-white shadow-2xl">
-                        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        <div class="hidden lg:flex lg:col-span-5 xl:col-span-6 overflow-hidden h-screen sticky top-0 text-white"
+             style="background:radial-gradient(1200px 600px at -10% 110%, rgba(16,185,129,.28), transparent 60%),radial-gradient(900px 500px at 110% -10%, rgba(37,99,235,.18), transparent 55%),linear-gradient(160deg,#0b1222 0%,#0d1830 55%,#0b1222 100%)">
+            <div class="relative z-10 w-full h-full flex flex-col justify-between p-12 xl:p-16">
+                <a href="login.php" class="flex items-center gap-3">
+                    <div class="brand-mark" style="width:42px;height:42px;border-radius:12px">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
                     </div>
-                    <span class="text-3xl font-black text-white tracking-widest uppercase">PrimeLink</span>
+                    <div class="leading-tight">
+                        <p class="text-[17px] font-semibold tracking-tight">Primelink</p>
+                        <p class="text-[12px]" style="color:#8fa0b8">Property Management System</p>
+                    </div>
+                </a>
+                <div class="max-w-lg">
+                    <h2 class="text-[42px] leading-[1.08] font-semibold" style="letter-spacing:-0.035em">Your new home, signed in minutes.</h2>
+                    <p class="mt-5 text-[15px] leading-relaxed" style="color:#a9b6c9">Choose your unit, fill in your details and sign the lease online. Your account opens straight away.</p>
+                    <ol class="mt-10 space-y-4 text-[14px]">
+                        <?php foreach (['Choose your property and unit', 'Add your details and documents', 'Read and sign the lease'] as $i => $step): ?>
+                        <li class="flex items-center gap-3">
+                            <span class="w-8 h-8 rounded-[10px] flex items-center justify-center text-[13px] font-semibold" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);color:#6ee7b7"><?php echo $i + 1; ?></span>
+                            <?php echo $step; ?>
+                        </li>
+                        <?php endforeach; ?>
+                    </ol>
                 </div>
-                <div class="max-w-xl space-y-6">
-                    <h2 class="text-6xl font-black text-white leading-tight drop-shadow-xl">Digital <br>Leasing <br>Simplified.</h2>
-                    <p class="text-xl text-slate-300 font-medium leading-relaxed max-w-lg">Your residency is just a signature away. Secure, transparent, and fully digital lease management.</p>
-                </div>
-                <div class="flex items-center gap-8 text-[10px] font-black text-white/50 uppercase tracking-[0.4em]"><span>Legal</span><span>Digital</span><span>Unified</span></div>
+                <p class="text-[12px]" style="color:#6b7a91">Already registered? <a href="login.php" class="font-medium" style="color:#6ee7b7">Sign in</a></p>
             </div>
         </div>
 

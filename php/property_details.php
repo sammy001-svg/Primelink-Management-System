@@ -856,119 +856,150 @@ $tabs = [
     <div class="glass-card p-8 text-center text-slate-400 italic">Access restricted.</div>
     <?php else: ?>
 
-    <form action="actions/property_actions.php" method="POST" enctype="multipart/form-data" class="space-y-6">
-        <input type="hidden" name="action" value="update">
-        <input type="hidden" name="id" value="<?php echo htmlspecialchars($propertyId); ?>">
-        <input type="hidden" name="_redirect" value="property_details.php?id=<?php echo htmlspecialchars($propertyId); ?>&tab=settings&success=settings_updated">
-
-        <!-- Basic Details -->
-        <div class="glass-card p-6 space-y-5">
-            <h3 class="text-sm font-black tracking-tight border-b border-slate-100 dark:border-slate-800 pb-3">Property Details</h3>
-
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <div class="space-y-2">
-                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Property Title</label>
-                    <input type="text" name="title" value="<?php echo htmlspecialchars($property['title'] ?? ''); ?>" required class="form-input">
-                </div>
-                <div class="space-y-2">
-                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Reference Code</label>
-                    <input type="text" name="property_code" value="<?php echo htmlspecialchars($property['property_code'] ?? ''); ?>" placeholder="e.g. PRM-001" class="form-input">
-                </div>
-                <div class="space-y-2 md:col-span-2">
-                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Location / Address</label>
-                    <input type="text" name="location" value="<?php echo htmlspecialchars($property['location'] ?? ''); ?>" required class="form-input">
-                </div>
+    <?php
+    $pdVal = fn($v, $fallback = '—') => ($v = trim((string)$v)) !== '' ? htmlspecialchars($v) : '<span style="color:var(--text-subtle)">' . $fallback . '</span>';
+    $pdLandlord = '';
+    foreach ($landlords as $ll) if (($property['landlord_id'] ?? '') === $ll['id']) $pdLandlord = $ll['full_name'];
+    ?>
+    <div class="glass-card">
+        <div class="card-head">
+            <div>
+                <h3>Property settings</h3>
+                <p class="text-xs" style="color:var(--text-muted)">Details, utility rates, landlord and photos.</p>
             </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
-                <div class="space-y-2">
-                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Property Type</label>
-                    <select name="property_type" class="form-input">
-                        <?php foreach (['Apartment', 'House', 'Commercial', 'Office', 'Warehouse', 'Land'] as $pt): ?>
-                        <option value="<?php echo $pt; ?>" <?php echo ($property['property_type'] ?? '') === $pt ? 'selected' : ''; ?>><?php echo $pt; ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div class="space-y-2">
-                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Status</label>
-                    <select name="status" class="form-input">
-                        <?php foreach (['Available', 'Occupied', 'Under Maintenance', 'Inactive'] as $ps): ?>
-                        <option value="<?php echo $ps; ?>" <?php echo ($property['status'] ?? '') === $ps ? 'selected' : ''; ?>><?php echo $ps; ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div class="space-y-2">
-                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Area (sqft)</label>
-                    <input type="number" name="area" value="<?php echo htmlspecialchars($property['area'] ?? 0); ?>" class="form-input">
-                </div>
-            </div>
-
-            <div class="space-y-2">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Description</label>
-                <textarea name="description" rows="3" class="form-input resize-none"><?php echo htmlspecialchars($property['description'] ?? ''); ?></textarea>
-            </div>
+            <button type="button" class="btn-primary" onclick="openModal('editPropertyModal')">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                Edit property
+            </button>
         </div>
-
-        <!-- Utility Rates -->
-        <div class="glass-card p-6 space-y-5">
-            <h3 class="text-sm font-black tracking-tight border-b border-slate-100 dark:border-slate-800 pb-3">Utility Rates</h3>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <div class="space-y-2">
-                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Water Rate (per unit)</label>
-                    <input type="number" name="water_rate" step="0.01" value="<?php echo htmlspecialchars($property['water_rate'] ?? 0); ?>" class="form-input">
-                </div>
-                <div class="space-y-2">
-                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Garbage Fee (per month)</label>
-                    <input type="number" name="garbage_fee" step="0.01" value="<?php echo htmlspecialchars($property['garbage_fee'] ?? 0); ?>" class="form-input">
-                </div>
+        <dl class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+            <?php foreach ([
+                ['Title', $pdVal($property['title'] ?? '')],
+                ['Reference code', $pdVal($property['property_code'] ?? '')],
+                ['Location', $pdVal($property['location'] ?? '')],
+                ['Type', $pdVal($property['property_type'] ?? '')],
+                ['Status', $pdVal($property['status'] ?? '')],
+                ['Area', $pdVal(($property['area'] ?? '') !== '' ? number_format((float)$property['area']) . ' sqft' : '')],
+                ['Water rate (per unit)', $pdVal(isset($property['water_rate']) ? number_format((float)$property['water_rate'], 2) : '')],
+                ['Garbage fee (per month)', $pdVal(isset($property['garbage_fee']) ? number_format((float)$property['garbage_fee'], 2) : '')],
+                ['Landlord', $pdVal($pdLandlord, 'Managed directly')],
+            ] as [$k, $v]): ?>
+            <div class="px-5 py-3.5" style="border-bottom:1px solid var(--border)">
+                <dt class="text-xs" style="color:var(--text-subtle)"><?php echo $k; ?></dt>
+                <dd class="text-sm font-medium mt-0.5" style="color:var(--text)"><?php echo $v; ?></dd>
             </div>
-        </div>
-
-        <!-- Landlord Assignment -->
-        <div class="glass-card p-6 space-y-5">
-            <h3 class="text-sm font-black tracking-tight border-b border-slate-100 dark:border-slate-800 pb-3">Landlord Assignment</h3>
-            <div class="space-y-2">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Assigned Landlord</label>
-                <select name="landlord_id" class="form-input">
-                    <option value="">— No landlord / Managed directly —</option>
-                    <?php foreach ($landlords as $ll): ?>
-                    <option value="<?php echo $ll['id']; ?>" <?php echo ($property['landlord_id'] ?? '') === $ll['id'] ? 'selected' : ''; ?>>
-                        <?php echo htmlspecialchars($ll['full_name']); ?>
-                    </option>
-                    <?php endforeach; ?>
-                </select>
+            <?php endforeach; ?>
+            <div class="px-5 py-3.5 sm:col-span-2 lg:col-span-3">
+                <dt class="text-xs" style="color:var(--text-subtle)">Description</dt>
+                <dd class="text-sm mt-0.5" style="color:var(--text)"><?php echo $pdVal($property['description'] ?? '', 'No description'); ?></dd>
             </div>
-        </div>
-
-        <!-- Photo upload -->
-        <div class="glass-card p-6 space-y-4">
-            <h3 class="text-sm font-black tracking-tight border-b border-slate-100 dark:border-slate-800 pb-3">Property Images</h3>
-            <?php if (!empty($heroImgs)): ?>
-            <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 mb-4">
-                <?php foreach (array_slice($heroImgs, 0, 6) as $gi): ?>
-                <div class="h-16 rounded-lg overflow-hidden">
-                    <img src="<?php echo htmlspecialchars($gi); ?>" class="w-full h-full object-cover">
-                </div>
-                <?php endforeach; ?>
-            </div>
-            <?php endif; ?>
-            <div class="space-y-2">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Upload Additional Images</label>
-                <input type="file" name="property_images[]" multiple accept="image/*" class="w-full p-4 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-2xl text-xs text-slate-400 font-bold hover:border-accent-green transition-all">
-            </div>
-        </div>
-
-        <div class="flex justify-end gap-3">
-            <button type="button" onclick="switchTab('overview')" class="px-6 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl text-sm font-black hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">Cancel</button>
-            <button type="submit" class="btn-green px-8 py-3 rounded-xl text-sm shadow-lg shadow-accent-green/20">Save Settings →</button>
-        </div>
-    </form>
+        </dl>
+    </div>
     <?php endif; ?>
 </div><!-- /settings -->
 
 </div><!-- /main space-y-6 -->
 
 <!-- ══ MODALS ════════════════════════════════════════════════════════════ -->
+
+<!-- Edit property -->
+<?php if ($role === 'admin' || $role === 'staff'): ?>
+<div id="editPropertyModal" class="modal-overlay" style="display:none;">
+    <div class="modal-card max-w-2xl">
+        <button type="button" onclick="closeModal('editPropertyModal')" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+        <h2>Edit property</h2>
+        <p><?php echo htmlspecialchars($property['title'] ?? 'This property'); ?> — details, utility rates, landlord and photos.</p>
+        <form action="actions/property_actions.php" method="POST" enctype="multipart/form-data" class="space-y-6">
+            <input type="hidden" name="action" value="update">
+            <input type="hidden" name="id" value="<?php echo htmlspecialchars($propertyId); ?>">
+            <input type="hidden" name="_redirect" value="property_details.php?id=<?php echo htmlspecialchars($propertyId); ?>&tab=settings&success=settings_updated">
+
+            <div class="space-y-4">
+                <p class="section-label">Details</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="form-label">Property title</label>
+                        <input type="text" name="title" value="<?php echo htmlspecialchars($property['title'] ?? ''); ?>" required class="form-input">
+                    </div>
+                    <div>
+                        <label class="form-label">Reference code</label>
+                        <input type="text" name="property_code" value="<?php echo htmlspecialchars($property['property_code'] ?? ''); ?>" placeholder="e.g. PRM-001" class="form-input">
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label class="form-label">Location / address</label>
+                        <input type="text" name="location" value="<?php echo htmlspecialchars($property['location'] ?? ''); ?>" required class="form-input">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                        <label class="form-label">Type</label>
+                        <select name="property_type" class="form-input">
+                            <?php foreach (['Apartment', 'House', 'Commercial', 'Office', 'Warehouse', 'Land'] as $pt): ?>
+                            <option value="<?php echo $pt; ?>" <?php echo ($property['property_type'] ?? '') === $pt ? 'selected' : ''; ?>><?php echo $pt; ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="form-label">Status</label>
+                        <select name="status" class="form-input">
+                            <?php foreach (['Available', 'Occupied', 'Under Maintenance', 'Inactive'] as $ps): ?>
+                            <option value="<?php echo $ps; ?>" <?php echo ($property['status'] ?? '') === $ps ? 'selected' : ''; ?>><?php echo $ps; ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="form-label">Area (sqft)</label>
+                        <input type="number" name="area" value="<?php echo htmlspecialchars($property['area'] ?? 0); ?>" class="form-input">
+                    </div>
+                </div>
+                <div>
+                    <label class="form-label">Description</label>
+                    <textarea name="description" rows="3" class="form-input"><?php echo htmlspecialchars($property['description'] ?? ''); ?></textarea>
+                </div>
+            </div>
+
+            <div class="space-y-4">
+                <p class="section-label">Utility rates</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="form-label">Water rate (per unit)</label>
+                        <input type="number" name="water_rate" step="0.01" value="<?php echo htmlspecialchars($property['water_rate'] ?? 0); ?>" class="form-input">
+                    </div>
+                    <div>
+                        <label class="form-label">Garbage fee (per month)</label>
+                        <input type="number" name="garbage_fee" step="0.01" value="<?php echo htmlspecialchars($property['garbage_fee'] ?? 0); ?>" class="form-input">
+                    </div>
+                </div>
+            </div>
+
+            <div class="space-y-4">
+                <p class="section-label">Landlord</p>
+                <select name="landlord_id" class="form-input">
+                    <option value="">— No landlord / managed directly —</option>
+                    <?php foreach ($landlords as $ll): ?>
+                    <option value="<?php echo $ll['id']; ?>" <?php echo ($property['landlord_id'] ?? '') === $ll['id'] ? 'selected' : ''; ?>><?php echo htmlspecialchars($ll['full_name']); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+
+            <div class="space-y-3">
+                <p class="section-label">Photos</p>
+                <?php if (!empty($heroImgs)): ?>
+                <div class="grid grid-cols-4 sm:grid-cols-6 gap-2">
+                    <?php foreach (array_slice($heroImgs, 0, 6) as $gi): ?>
+                    <div class="h-14 rounded-lg overflow-hidden" style="border:1px solid var(--border)"><img src="<?php echo htmlspecialchars($gi); ?>" class="w-full h-full object-cover" alt=""></div>
+                    <?php endforeach; ?>
+                </div>
+                <?php endif; ?>
+                <input type="file" name="property_images[]" multiple accept="image/*" class="form-input">
+                <p class="form-hint">Add more photos; existing ones are kept.</p>
+            </div>
+
+            <button type="submit" class="btn-primary">Save changes</button>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
 
 <!-- Add Unit Modal -->
 <div id="addUnitModal" class="modal-overlay" style="display:none;">

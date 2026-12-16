@@ -680,44 +680,20 @@ include __DIR__ . '/includes/sidebar.php';
 
             <!-- Record Payment + STK Push -->
             <div class="space-y-5">
-                <div class="glass-card p-5">
-                    <h3 class="text-xs font-black text-slate-400 uppercase tracking-widest mb-4">Record Payment</h3>
-                    <form action="actions/tenant_detail_actions.php" method="POST" class="space-y-4">
-                        <input type="hidden" name="action" value="record_payment">
-                        <input type="hidden" name="tenant_id" value="<?php echo $tenantId; ?>">
-                        <div class="space-y-1.5">
-                            <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Amount</label>
-                            <input type="number" name="amount" required placeholder="0.00" step="0.01"
-                                class="w-full px-4 py-3 bg-slate-100 dark:bg-slate-800/60 border-none rounded-xl text-sm font-bold focus:ring-2 focus:ring-accent-green/20 outline-none">
+                <div class="glass-card p-5 space-y-4">
+                    <div class="flex items-center gap-3">
+                        <div class="modal-icon" style="width:38px;height:38px">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/></svg>
                         </div>
-                        <div class="space-y-1.5">
-                            <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Payment Type</label>
-                            <select name="transaction_type"
-                                class="w-full px-4 py-3 bg-slate-100 dark:bg-slate-800/60 border-none rounded-xl text-sm font-bold focus:ring-2 focus:ring-accent-green/20 outline-none">
-                                <option value="Rent">Rent</option>
-                                <option value="Deposit">Deposit</option>
-                                <option value="Water">Water</option>
-                                <option value="Service Charge">Service Charge</option>
-                                <option value="Penalty">Penalty</option>
-                                <option value="Other">Other</option>
-                            </select>
+                        <div>
+                            <h3>Record a payment</h3>
+                            <p class="text-xs" style="color:var(--text-muted)">Cash, M-Pesa, bank or cheque received from this tenant.</p>
                         </div>
-                        <div class="space-y-1.5">
-                            <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Reference / M-Pesa Code</label>
-                            <input type="text" name="reference_code" placeholder="e.g. QHG1234ABC"
-                                class="w-full px-4 py-3 bg-slate-100 dark:bg-slate-800/60 border-none rounded-xl text-sm font-bold focus:ring-2 focus:ring-accent-green/20 outline-none">
-                        </div>
-                        <div class="space-y-1.5">
-                            <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Date</label>
-                            <input type="date" name="payment_date" value="<?php echo date('Y-m-d'); ?>"
-                                class="w-full px-4 py-3 bg-slate-100 dark:bg-slate-800/60 border-none rounded-xl text-sm font-bold focus:ring-2 focus:ring-accent-green/20 outline-none">
-                        </div>
-                        <?php echo renderBankAccountSelect($pdo, [
-                            'id'    => 'td_bank_account',
-                            'class' => 'w-full px-4 py-3 bg-slate-100 dark:bg-slate-800/60 border-none rounded-xl text-sm font-bold focus:ring-2 focus:ring-accent-green/20 outline-none',
-                        ]); ?>
-                        <button type="submit" class="btn-green w-full justify-center py-3 text-xs">Record Payment</button>
-                    </form>
+                    </div>
+                    <button type="button" class="btn-primary w-full" onclick="openModal('tdPaymentModal')">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
+                        Record payment
+                    </button>
                 </div>
 
                 <?php if ($invoiceSummary['outstanding'] > 0): ?>
@@ -1030,36 +1006,17 @@ include __DIR__ . '/includes/sidebar.php';
             </div>
 
             <!-- Upload Document -->
-            <div class="glass-card p-5">
-                <h3 class="text-xs font-black text-slate-400 uppercase tracking-widest mb-4">Upload Document</h3>
-                <form action="actions/tenant_detail_actions.php" method="POST" enctype="multipart/form-data" class="space-y-4">
-                    <input type="hidden" name="action" value="upload_document">
-                    <input type="hidden" name="tenant_id" value="<?php echo $tenantId; ?>">
-                    <div class="space-y-1.5">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Title / Label</label>
-                        <input type="text" name="title" required placeholder="e.g. National ID Copy"
-                            class="w-full px-4 py-3 bg-slate-100 dark:bg-slate-800/60 border-none rounded-xl text-sm font-bold focus:ring-2 focus:ring-accent-green/20 outline-none">
+            <div class="glass-card p-5 space-y-4 self-start">
+                <div class="flex items-center gap-3">
+                    <div class="modal-icon is-info" style="width:38px;height:38px">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
                     </div>
-                    <div class="space-y-1.5">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Category</label>
-                        <select name="category"
-                            class="w-full px-4 py-3 bg-slate-100 dark:bg-slate-800/60 border-none rounded-xl text-sm font-bold focus:ring-2 focus:ring-accent-green/20 outline-none">
-                            <option value="Lease">Lease Agreement</option>
-                            <option value="ID">ID / Passport</option>
-                            <option value="Termination">Termination Notice</option>
-                            <option value="Other">Other</option>
-                        </select>
+                    <div>
+                        <h3>Add a document</h3>
+                        <p class="text-xs" style="color:var(--text-muted)">Lease, ID copy, termination notice — PDF, image or Word.</p>
                     </div>
-                    <div class="space-y-1.5">
-                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">File</label>
-                        <input type="file" name="document_file" required accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
-                            class="w-full text-sm text-slate-600 dark:text-slate-400
-                                file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0
-                                file:text-[11px] file:font-black file:uppercase file:bg-slate-200 dark:file:bg-slate-700
-                                file:text-slate-700 dark:file:text-slate-300 file:cursor-pointer hover:file:bg-slate-300 dark:hover:file:bg-slate-600">
-                    </div>
-                    <button type="submit" class="btn-green w-full justify-center py-3 text-xs">Upload Document</button>
-                </form>
+                </div>
+                <button type="button" class="btn-primary w-full" onclick="openModal('tdUploadModal')">Upload document</button>
             </div>
         </div>
     </div>
@@ -1070,10 +1027,180 @@ include __DIR__ . '/includes/sidebar.php';
     <div id="content-profile" class="tab-content <?php echo $activeTab !== 'profile' ? 'hidden' : ''; ?>">
         <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
 
-            <!-- Personal info form -->
+            <?php
+            $tdField = fn($v) => ($v = trim((string)$v)) !== '' ? htmlspecialchars($v) : '<span style="color:var(--text-subtle)">Not recorded</span>';
+            $tdCard = function (string $title, string $modal, array $rows) {
+                echo '<div class="glass-card">'
+                   . '<div class="card-head"><h3>' . $title . '</h3>'
+                   . '<button type="button" class="btn-ghost text-xs" onclick="openModal(\'' . $modal . '\')">'
+                   . '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg> Edit</button></div>'
+                   . '<dl class="grid grid-cols-1 sm:grid-cols-2">';
+                foreach ($rows as [$k, $v, $wide]) {
+                    echo '<div class="px-5 py-3.5' . ($wide ? ' sm:col-span-2' : '') . '" style="border-bottom:1px solid var(--border)">'
+                       . '<dt class="text-xs" style="color:var(--text-subtle)">' . $k . '</dt>'
+                       . '<dd class="text-sm font-medium mt-0.5" style="color:var(--text)">' . $v . '</dd></div>';
+                }
+                echo '</dl></div>';
+            };
+            ?>
+            <?php $tdCard('Personal details', 'tdProfileModal', [
+                ['Full name', $tdField($tenant['full_name'] ?? ''), false],
+                ['Phone', $tdField($tenant['phone'] ?? ''), false],
+                ['Address', $tdField($tenant['physical_address'] ?? ''), true],
+                ['Profession', $tdField($tenant['profession'] ?? ''), false],
+                ['Employer', $tdField($tenant['employer_name'] ?? ''), false],
+                ['Marital status', $tdField($tenant['marital_status'] ?? ''), false],
+                ['ID number', $tdField($tenant['id_no'] ?? ''), false],
+            ]); ?>
+
+            <div class="space-y-6">
+                <?php $tdCard('Next of kin', 'tdNokModal', [
+                    ['Name', $tdField($tenant['next_of_kin_name'] ?? ''), true],
+                    ['Relationship', $tdField($tenant['next_of_kin_relationship'] ?? ''), false],
+                    ['Phone', $tdField($tenant['next_of_kin_contact'] ?? ''), false],
+                ]); ?>
+                <?php if (!empty($tenant['spouse_name']) || ($tenant['marital_status'] ?? '') === 'Married'): ?>
+                <?php $tdCard('Spouse', 'tdSpouseModal', [
+                    ['Name', $tdField($tenant['spouse_name'] ?? ''), true],
+                    ['Phone', $tdField($tenant['spouse_phone'] ?? ''), false],
+                    ['ID number', $tdField($tenant['spouse_id_no'] ?? ''), false],
+                ]); ?>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+    <!-- ══════════════════════════════════════════════════════
+         TAB: SECURITY
+    ══════════════════════════════════════════════════════ -->
+    <div id="content-security" class="tab-content <?php echo $activeTab !== 'security' ? 'hidden' : ''; ?>">
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6 max-w-3xl">
+
+            <!-- Password reset -->
             <div class="glass-card p-6">
-                <h3 class="font-black text-slate-900 dark:text-white mb-5">Edit Profile</h3>
-                <form action="actions/tenant_detail_actions.php" method="POST" class="space-y-5">
+                <div class="flex items-center gap-3 mb-5">
+                    <div class="w-9 h-9 rounded-xl bg-red-50 dark:bg-red-900/20 flex items-center justify-center text-red-500 shrink-0">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                    </div>
+                    <div>
+                        <h3 class="font-black text-slate-900 dark:text-white">Force Password Reset</h3>
+                        <p class="text-[10px] text-slate-400 font-medium">Override tenant's portal login credentials</p>
+                    </div>
+                </div>
+                <p class="text-sm mb-5 leading-relaxed" style="color:var(--text-muted)">
+                    Sets a new password for the tenant's portal login. Tell the tenant the new password once it is saved.
+                </p>
+                <button type="button" class="btn-danger w-full" onclick="openModal('tdPasswordModal')">Reset password…</button>
+            </div>
+
+            <!-- Activate / Deactivate -->
+            <div class="glass-card p-6">
+                <div class="flex items-center gap-3 mb-5">
+                    <div class="w-9 h-9 rounded-xl <?php echo $isActive ? 'bg-orange-50 dark:bg-orange-900/20 text-orange-500' : 'bg-green-50 dark:bg-green-900/20 text-green-500'; ?> flex items-center justify-center shrink-0">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+                    </div>
+                    <div>
+                        <h3 class="font-black text-slate-900 dark:text-white"><?php echo $isActive ? 'Deactivate Tenant' : 'Reactivate Tenant'; ?></h3>
+                        <p class="text-[10px] text-slate-400 font-medium">Current status: <strong><?php echo htmlspecialchars($tenant['status'] ?? 'Active'); ?></strong></p>
+                    </div>
+                </div>
+                <p class="text-sm text-slate-500 mb-5 leading-relaxed">
+                    <?php if ($isActive): ?>
+                    Deactivating will mark this tenant as Inactive. Their portal access will be blocked. Existing lease and financial records are preserved.
+                    <?php else: ?>
+                    Reactivating will restore this tenant to Active status and re-enable their portal access.
+                    <?php endif; ?>
+                </p>
+                <form action="actions/tenant_detail_actions.php" method="POST" data-confirm="<?php echo $isActive ? 'Deactivate this tenant? Their portal access will be blocked; leases and payments are kept.' : 'Reactivate this tenant? Their portal access will be restored.'; ?>">
+                    <input type="hidden" name="action" value="toggle_status">
+                    <input type="hidden" name="tenant_id" value="<?php echo $tenantId; ?>">
+                    <input type="hidden" name="current_status" value="<?php echo htmlspecialchars($tenant['status'] ?? 'Active'); ?>">
+                    <input type="hidden" name="redirect" value="tenant_details.php?id=<?php echo $tenantId; ?>">
+                    <button type="submit" class="w-full py-3 rounded-xl font-black text-xs uppercase tracking-widest transition-all text-white
+                        <?php echo $isActive ? 'bg-orange-500 hover:bg-orange-600' : 'bg-green-500 hover:bg-green-600'; ?>">
+                        <?php echo $isActive ? 'Deactivate This Tenant' : 'Reactivate This Tenant'; ?>
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+</div><!-- end space-y-7 -->
+
+<!-- ── Pop-ups for the tenant's details ── -->
+<div id="tdPaymentModal" class="modal-overlay" style="display:none;">
+    <div class="modal-card max-w-lg">
+        <button type="button" onclick="closeModal('tdPaymentModal')" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+        <h2>Record payment</h2>
+        <p>Money received from <?php echo htmlspecialchars($tenant['full_name'] ?? 'this tenant'); ?>. A receipt is issued and their balance updated.</p>
+        <form action="actions/tenant_detail_actions.php" method="POST" class="space-y-4">
+            <input type="hidden" name="action" value="record_payment">
+            <input type="hidden" name="tenant_id" value="<?php echo $tenantId; ?>">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label class="form-label">Amount (<?php echo htmlspecialchars($currency); ?>)</label>
+                    <input type="number" name="amount" required placeholder="0.00" step="0.01" min="0.01" class="form-input">
+                </div>
+                <div>
+                    <label class="form-label">Payment for</label>
+                    <select name="transaction_type" class="form-input">
+                        <option value="Rent">Rent</option>
+                        <option value="Deposit">Deposit</option>
+                        <option value="Water">Water</option>
+                        <option value="Service Charge">Service Charge</option>
+                        <option value="Penalty">Penalty</option>
+                        <option value="Other">Other</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="form-label">Reference / M-Pesa code</label>
+                    <input type="text" name="reference_code" placeholder="e.g. QHG1234ABC" class="form-input">
+                </div>
+                <div>
+                    <label class="form-label">Date received</label>
+                    <input type="date" name="payment_date" value="<?php echo date('Y-m-d'); ?>" class="form-input">
+                </div>
+            </div>
+            <?php echo renderBankAccountSelect($pdo, ['id' => 'td_bank_account', 'class' => 'form-input', 'label_class' => 'form-label']); ?>
+            <button type="submit" class="btn-primary">Record payment</button>
+        </form>
+    </div>
+</div>
+<div id="tdUploadModal" class="modal-overlay" style="display:none;">
+    <div class="modal-card max-w-md">
+        <button type="button" onclick="closeModal('tdUploadModal')" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+        <h2>Upload document</h2>
+        <p>Kept on <?php echo htmlspecialchars($tenant['full_name'] ?? 'this tenant'); ?>'s file.</p>
+        <form action="actions/tenant_detail_actions.php" method="POST" enctype="multipart/form-data" class="space-y-4">
+            <input type="hidden" name="action" value="upload_document">
+            <input type="hidden" name="tenant_id" value="<?php echo $tenantId; ?>">
+            <div>
+                <label class="form-label">Title</label>
+                <input type="text" name="title" required placeholder="e.g. National ID copy" class="form-input">
+            </div>
+            <div>
+                <label class="form-label">Category</label>
+                <select name="category" class="form-input">
+                    <option value="Lease">Lease agreement</option>
+                    <option value="ID">ID / Passport</option>
+                    <option value="Termination">Termination notice</option>
+                    <option value="Other">Other</option>
+                </select>
+            </div>
+            <div>
+                <label class="form-label">File</label>
+                <input type="file" name="document_file" required accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" class="form-input">
+                <p class="form-hint">PDF, JPG, PNG or Word.</p>
+            </div>
+            <button type="submit" class="btn-primary">Upload document</button>
+        </form>
+    </div>
+</div>
+<div id="tdProfileModal" class="modal-overlay" style="display:none;">
+    <div class="modal-card max-w-xl">
+        <button type="button" onclick="closeModal('tdProfileModal')" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+        <h2>Edit personal details</h2>
+        <p><?php echo htmlspecialchars($tenant['full_name'] ?? 'this tenant'); ?>'s contact and identity details.</p>
+        <form action="actions/tenant_detail_actions.php" method="POST" class="space-y-5">
                     <input type="hidden" name="action" value="update_profile">
                     <input type="hidden" name="tenant_id" value="<?php echo $tenantId; ?>">
                     <div class="grid grid-cols-2 gap-4">
@@ -1120,12 +1247,14 @@ include __DIR__ . '/includes/sidebar.php';
                     </div>
                     <button type="submit" class="btn-green px-8 py-3 text-xs">Save Profile Changes</button>
                 </form>
-            </div>
-
-            <!-- Next of Kin form -->
-            <div class="glass-card p-6">
-                <h3 class="font-black text-slate-900 dark:text-white mb-5">Next of Kin</h3>
-                <form action="actions/tenant_detail_actions.php" method="POST" class="space-y-5">
+    </div>
+</div>
+<div id="tdNokModal" class="modal-overlay" style="display:none;">
+    <div class="modal-card max-w-md">
+        <button type="button" onclick="closeModal('tdNokModal')" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+        <h2>Edit next of kin</h2>
+        <p>Who to contact in an emergency.</p>
+        <form action="actions/tenant_detail_actions.php" method="POST" class="space-y-5">
                     <input type="hidden" name="action" value="update_nok">
                     <input type="hidden" name="tenant_id" value="<?php echo $tenantId; ?>">
                     <div class="grid grid-cols-1 gap-4">
@@ -1152,12 +1281,15 @@ include __DIR__ . '/includes/sidebar.php';
                     </div>
                     <button type="submit" class="btn-green px-8 py-3 text-xs">Save Next of Kin</button>
                 </form>
-
-                <!-- Spouse edit (if married) -->
-                <?php if (!empty($tenant['spouse_name']) || ($tenant['marital_status'] ?? '') === 'Married'): ?>
-                <hr class="border-slate-100 dark:border-slate-800 my-5">
-                <h3 class="font-black text-slate-900 dark:text-white mb-5">Spouse Details</h3>
-                <form action="actions/tenant_detail_actions.php" method="POST" class="space-y-4">
+    </div>
+</div>
+<?php if (!empty($tenant['spouse_name']) || ($tenant['marital_status'] ?? '') === 'Married'): ?>
+<div id="tdSpouseModal" class="modal-overlay" style="display:none;">
+    <div class="modal-card max-w-md">
+        <button type="button" onclick="closeModal('tdSpouseModal')" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+        <h2>Edit spouse details</h2>
+        <p><?php echo htmlspecialchars($tenant['full_name'] ?? 'this tenant'); ?>'s spouse.</p>
+        <form action="actions/tenant_detail_actions.php" method="POST" class="space-y-4">
                     <input type="hidden" name="action" value="update_spouse">
                     <input type="hidden" name="tenant_id" value="<?php echo $tenantId; ?>">
                     <div class="grid grid-cols-2 gap-4">
@@ -1179,29 +1311,15 @@ include __DIR__ . '/includes/sidebar.php';
                     </div>
                     <button type="submit" class="btn-primary text-xs px-8 py-3">Save Spouse Info</button>
                 </form>
-                <?php endif; ?>
-            </div>
-        </div>
     </div>
-
-    <!-- ══════════════════════════════════════════════════════
-         TAB: SECURITY
-    ══════════════════════════════════════════════════════ -->
-    <div id="content-security" class="tab-content <?php echo $activeTab !== 'security' ? 'hidden' : ''; ?>">
-        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6 max-w-3xl">
-
-            <!-- Password reset -->
-            <div class="glass-card p-6">
-                <div class="flex items-center gap-3 mb-5">
-                    <div class="w-9 h-9 rounded-xl bg-red-50 dark:bg-red-900/20 flex items-center justify-center text-red-500 shrink-0">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                    </div>
-                    <div>
-                        <h3 class="font-black text-slate-900 dark:text-white">Force Password Reset</h3>
-                        <p class="text-[10px] text-slate-400 font-medium">Override tenant's portal login credentials</p>
-                    </div>
-                </div>
-                <form action="actions/tenant_detail_actions.php" method="POST" class="space-y-4">
+</div>
+<?php endif; ?>
+<div id="tdPasswordModal" class="modal-overlay" style="display:none;">
+    <div class="modal-card max-w-md">
+        <button type="button" onclick="closeModal('tdPasswordModal')" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+        <h2>Reset portal password</h2>
+        <p>Sets a new password for <?php echo htmlspecialchars($tenant['full_name'] ?? 'this tenant'); ?>'s portal login.</p>
+        <form action="actions/tenant_detail_actions.php" method="POST" class="space-y-4">
                     <input type="hidden" name="action" value="reset_password">
                     <input type="hidden" name="tenant_id" value="<?php echo $tenantId; ?>">
                     <div class="space-y-1.5">
@@ -1218,41 +1336,8 @@ include __DIR__ . '/includes/sidebar.php';
                         Reset Access Credentials
                     </button>
                 </form>
-            </div>
-
-            <!-- Activate / Deactivate -->
-            <div class="glass-card p-6">
-                <div class="flex items-center gap-3 mb-5">
-                    <div class="w-9 h-9 rounded-xl <?php echo $isActive ? 'bg-orange-50 dark:bg-orange-900/20 text-orange-500' : 'bg-green-50 dark:bg-green-900/20 text-green-500'; ?> flex items-center justify-center shrink-0">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
-                    </div>
-                    <div>
-                        <h3 class="font-black text-slate-900 dark:text-white"><?php echo $isActive ? 'Deactivate Tenant' : 'Reactivate Tenant'; ?></h3>
-                        <p class="text-[10px] text-slate-400 font-medium">Current status: <strong><?php echo htmlspecialchars($tenant['status'] ?? 'Active'); ?></strong></p>
-                    </div>
-                </div>
-                <p class="text-sm text-slate-500 mb-5 leading-relaxed">
-                    <?php if ($isActive): ?>
-                    Deactivating will mark this tenant as Inactive. Their portal access will be blocked. Existing lease and financial records are preserved.
-                    <?php else: ?>
-                    Reactivating will restore this tenant to Active status and re-enable their portal access.
-                    <?php endif; ?>
-                </p>
-                <form action="actions/tenant_detail_actions.php" method="POST">
-                    <input type="hidden" name="action" value="toggle_status">
-                    <input type="hidden" name="tenant_id" value="<?php echo $tenantId; ?>">
-                    <input type="hidden" name="current_status" value="<?php echo htmlspecialchars($tenant['status'] ?? 'Active'); ?>">
-                    <input type="hidden" name="redirect" value="tenant_details.php?id=<?php echo $tenantId; ?>">
-                    <button type="submit" class="w-full py-3 rounded-xl font-black text-xs uppercase tracking-widest transition-all text-white
-                        <?php echo $isActive ? 'bg-orange-500 hover:bg-orange-600' : 'bg-green-500 hover:bg-green-600'; ?>">
-                        <?php echo $isActive ? 'Deactivate This Tenant' : 'Reactivate This Tenant'; ?>
-                    </button>
-                </form>
-            </div>
-        </div>
     </div>
-
-</div><!-- end space-y-7 -->
+</div>
 
 <!-- ── Generate Invoice Modal ────────────────────────────────────── -->
 <div id="generateInvoiceModal" class="modal-overlay" style="display:none;">

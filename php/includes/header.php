@@ -47,32 +47,54 @@ $_breadcrumbMap = [
     'view_statement.php'     => ['Tenant Statement',    'Financials',      'financials.php'],
     'landlord_statement.php' => ['My Statement',        'Dashboard',       'dashboard.php'],
     'landlord_tenants.php'   => ['My Tenants',          'Dashboard',       'dashboard.php'],
+    'landlord_profile.php'   => ['Landlord Profile',    'Landlords',       'landlords.php'],
+    'invoices.php'           => ['Invoices',            'Tenant Payments', 'tenant_payments.php'],
+    'payouts.php'            => ['Payout Calculator',   'Financials',      'financials.php'],
+    'bank_accounts.php'      => ['Collection Accounts', 'Financials',      'financials.php'],
+    'reconciliations.php'    => ['Reconciliations',     'Financials',      'financials.php'],
+    'bank_reconciliation.php'     => ['Bank Reconciliation',     'Reconciliations', 'reconciliations.php'],
+    'creditor_reconciliation.php' => ['Creditor Reconciliation', 'Reconciliations', 'reconciliations.php'],
+    'corrections_register.php' => ['Corrections Register', 'Financials',  'financials.php'],
+    'sms_log.php'            => ['SMS Log',             'Dashboard',       'dashboard.php'],
+    'payroll_exports.php'    => ['Payroll Exports',     'Payroll',         'payroll.php'],
+    'appraisal.php'          => ['Appraisal',           'Payroll',         'payroll.php'],
+    'my_invoices.php'        => ['My Invoices',         'Dashboard',       'dashboard.php'],
+    'my_payments.php'        => ['My Payments',         'Dashboard',       'dashboard.php'],
+    'view_invoice.php'       => ['Invoice',             'Tenant Payments', 'tenant_payments.php'],
+    'view_receipt.php'       => ['Receipt',             'Tenant Payments', 'tenant_payments.php'],
 ];
 $_curPage   = basename($_SERVER['PHP_SELF']);
 $_crumb     = $_breadcrumbMap[$_curPage] ?? [isset($pageTitle) ? $pageTitle : ucfirst(str_replace(['.php','_'], ['',' '], $_curPage)), null, null];
 ?>
 <!DOCTYPE html>
-<html lang="en" class="dark" id="html-root">
+<html lang="en" id="html-root">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0b1222">
     <title><?php echo isset($pageTitle) ? htmlspecialchars($pageTitle) . " | Primelink" : "Primelink Management System"; ?></title>
+    <script>
+        // Light by default; dark when the user chose it. Set before anything paints.
+        (function () {
+            try { if (localStorage.getItem('theme') === 'dark') document.documentElement.classList.add('dark'); } catch (e) {}
+        })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
-    <link rel="stylesheet" href="<?php echo str_repeat('../', substr_count(basename($_SERVER['PHP_SELF']), '/')) ?>css/style.css">
+    <link rel="stylesheet" href="css/style.css?v=4.0">
     <script>
-        // The page markup expresses *intent* ("this is emphasised"); the design
-        // system decides what emphasis actually looks like. Retuning the scale
-        // here calms ~2,400 font-black and ~1,300 tracking-widest utilities at
-        // once, instead of editing every page. 900-weight text everywhere was
-        // the main reason the old UI had no hierarchy.
+        // Page markup expresses intent ("this is emphasised"); the design system
+        // decides what emphasis looks like. Retuning the scale here restyles the
+        // thousands of utility classes in the pages at once.
         tailwind.config = {
             darkMode: 'class',
             theme: {
                 extend: {
                     colors: {
-                        'accent-green':  '#16a34a',
-                        'accent-orange': '#b45309',
+                        'accent-green':  '#059669',
+                        'accent-orange': '#c2410c',
                     },
                     fontFamily: {
                         sans:    ['Inter', 'system-ui', 'sans-serif'],
@@ -83,53 +105,47 @@ $_crumb     = $_breadcrumbMap[$_curPage] ?? [isset($pageTitle) ? $pageTitle : uc
                         medium:    '500',
                         semibold:  '600',
                         bold:      '600',
-                        extrabold: '600',
-                        black:     '600',
+                        extrabold: '650',
+                        black:     '650',
                     },
                     letterSpacing: {
-                        tight:   '-0.018em',
+                        tighter: '-0.03em',
+                        tight:   '-0.02em',
                         normal:  '0',
-                        wide:    '0.012em',
-                        wider:   '0.022em',
-                        widest:  '0.035em',
+                        wide:    '0.01em',
+                        wider:   '0.03em',
+                        widest:  '0.05em',
                     },
-                    // The type scale is compressed for a dense back-office. Page
-                    // titles and KPI numbers both use these, so retuning here
-                    // keeps their relative proportions intact.
                     fontSize: {
                         '2xs':  ['10.5px', '1.4'],
-                        xs:     ['11.5px', '1.45'],
-                        sm:     ['12.5px', '1.5'],
-                        base:   ['13px',   '1.5'],
-                        lg:     ['14px',   '1.45'],
-                        xl:     ['15.5px', '1.35'],
-                        '2xl':  ['17px',   '1.3'],
-                        '3xl':  ['21px',   '1.25'],
-                        '4xl':  ['26px',   '1.2'],
-                        '5xl':  ['32px',   '1.15'],
+                        xs:     ['12px',   '1.45'],
+                        sm:     ['13px',   '1.5'],
+                        base:   ['13.5px', '1.55'],
+                        lg:     ['15px',   '1.45'],
+                        xl:     ['16.5px', '1.35'],
+                        '2xl':  ['19px',   '1.3'],
+                        '3xl':  ['23px',   '1.25'],
+                        '4xl':  ['28px',   '1.2'],
+                        '5xl':  ['34px',   '1.15'],
                     },
                     borderRadius: {
-                        lg:  '8px',
-                        xl:  '9px',
-                        '2xl': '10px',
-                        '3xl': '12px',
+                        md:    '7px',
+                        lg:    '9px',
+                        xl:    '11px',
+                        '2xl': '14px',
+                        '3xl': '18px',
                     },
                     boxShadow: {
-                        sm:  '0 1px 2px rgba(16,24,40,0.04)',
-                        DEFAULT: '0 1px 2px rgba(16,24,40,0.04), 0 1px 3px rgba(16,24,40,0.06)',
-                        md:  '0 1px 2px rgba(16,24,40,0.04), 0 1px 3px rgba(16,24,40,0.06)',
-                        lg:  '0 2px 6px rgba(16,24,40,0.06)',
-                        xl:  '0 8px 20px -6px rgba(16,24,40,0.12)',
-                        '2xl': '0 12px 32px -8px rgba(16,24,40,0.18)',
+                        sm:      '0 1px 2px rgba(15,23,42,0.05)',
+                        DEFAULT: '0 1px 2px rgba(15,23,42,0.04), 0 1px 3px rgba(15,23,42,0.04)',
+                        md:      '0 1px 2px rgba(15,23,42,0.05), 0 2px 6px rgba(15,23,42,0.05)',
+                        lg:      '0 4px 12px -2px rgba(15,23,42,0.08)',
+                        xl:      '0 10px 24px -6px rgba(15,23,42,0.14)',
+                        '2xl':   '0 20px 44px -12px rgba(15,23,42,0.22)',
                     },
                 }
             }
         };
-        (function() {
-            const saved = localStorage.getItem('theme');
-            if (saved === 'light') document.documentElement.classList.remove('dark');
-            else document.documentElement.classList.add('dark');
-        })();
     </script>
 </head>
 <body class="min-h-screen font-sans antialiased">
@@ -138,13 +154,13 @@ $_crumb     = $_breadcrumbMap[$_curPage] ?? [isset($pageTitle) ? $pageTitle : uc
 <div class="mobile-drawer" id="mobileDrawer" onclick="closeMobileDrawer(event)">
     <div class="drawer-overlay"></div>
     <div class="drawer-panel" id="drawerPanel">
-        <div class="flex items-center gap-2.5 mb-5 px-1.5">
-            <div class="w-7 h-7 bg-accent-green rounded-lg flex items-center justify-center text-white shrink-0">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        <div class="sidebar-brand">
+            <div class="brand-mark">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
             </div>
-            <div class="leading-tight">
-                <p class="text-[13.5px] font-semibold tracking-tight" style="color:var(--text)">Primelink</p>
-                <p class="text-[10.5px]" style="color:var(--text-subtle)">Management</p>
+            <div class="leading-tight min-w-0">
+                <p class="brand-name">Primelink</p>
+                <p class="brand-sub">Property Management</p>
             </div>
         </div>
         <?php include __DIR__ . '/sidebar_nav.php'; ?>

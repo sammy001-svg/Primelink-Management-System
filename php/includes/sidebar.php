@@ -1,98 +1,101 @@
 <?php
+/**
+ * App shell — sidebar and top bar. Opens the main column that footer.php closes.
+ */
+require_once __DIR__ . '/permissions.php';
 $current_page = basename($_SERVER['PHP_SELF']);
 $role = $_SESSION['role'] ?? 'tenant';
 $user = getCurrentUser($pdo);
 $userName  = $user['full_name'] ?? ($_SESSION['email'] ?? 'User');
 $userEmail = $user['email'] ?? '';
-$userInitial = strtoupper(substr($userName, 0, 1));
+$_initials = '';
+foreach (array_slice(preg_split('/\s+/', trim($userName)) ?: [], 0, 2) as $_w) $_initials .= mb_strtoupper(mb_substr($_w, 0, 1));
+$userInitial = $_initials !== '' ? $_initials : 'U';
+$_roleLabel  = ['admin' => 'Administrator', 'staff' => 'Staff', 'landlord' => 'Landlord', 'tenant' => 'Tenant'][$role] ?? ucfirst($role);
 
 require_once __DIR__ . '/notify.php';
 $_unreadCount = getUnreadCount($pdo, $_SESSION['user_id'] ?? '');
+
+// Quick create: each item opens the page's own pop-up (?modal=…)
+$_qc = [];
+if (in_array($role, ['admin', 'staff'], true)) {
+    $_qcAll = [
+        ['properties',  'properties.php?modal=addPropertyModal',     'New property',    'Add a building and its units',       '#2563eb', '<path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/>'],
+        ['tenants',     'tenants.php?modal=newTenantModal',          'Register tenant', 'Create a tenant account',            '#059669', '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>'],
+        ['leases',      'leases.php?modal=newLeaseModal',            'Create lease',    'Let a unit to a tenant',             '#7c3aed', '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>'],
+        ['payments',    'tenant_payments.php?modal=recordPaymentModal', 'Record payment', 'Receipt money from a tenant',     '#059669', '<rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/>'],
+        ['invoices',    'tenant_payments.php?modal=newInvoiceModal', 'New invoice',     'Bill a tenant',                      '#0891b2', '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8H8M16 12H8M13 16H8"/>'],
+        ['expenses',    'expenses.php?modal=newExpenseModal',        'Record expense',  'A bill paid by the business',        '#c2410c', '<path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>'],
+        ['maintenance', 'maintenance.php?modal=newRequestModal',     'Log maintenance', 'Report a repair',                    '#dc2626', '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>'],
+        ['tokens',      'tokens.php?modal=generateTokenModal',       'Issue token',     'Electricity or water token',         '#ca8a04', '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>'],
+        ['landlords',   'landlords.php?modal=newLandlordModal',      'Add landlord',    'Register a property owner',          '#475569', '<path d="M3 21h18"/><path d="M5 21V7"/><path d="M19 21V7"/><path d="M3 7V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2"/>'],
+    ];
+    foreach ($_qcAll as $_q) if (canDo($pdo, $_q[0], 'create')) $_qc[] = $_q;
+}
+
+// Where this page sits, for the trail in the top bar
+$_pageLabel = $_crumb[0] ?? ($pageTitle ?? 'Dashboard');
 ?>
 <!-- ===== DESKTOP SIDEBAR ===== -->
-<aside id="mainSidebar" class="main-sidebar hidden lg:flex lg:flex-col">
+<aside id="mainSidebar" class="main-sidebar hidden lg:flex lg:flex-col" aria-label="Main navigation">
+    <script>try { if (localStorage.getItem('sidebarCollapsed') === '1') document.getElementById('mainSidebar').classList.add('collapsed'); } catch (e) {}</script>
 
-    <!-- Brand -->
-    <div class="flex items-center gap-2.5 px-4 shrink-0" style="height:52px;border-bottom:1px solid var(--border);">
-        <div class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0" style="background:var(--accent-green);color:#fff;">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+    <a href="dashboard.php" class="sidebar-brand">
+        <div class="brand-mark">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
         </div>
         <div class="sidebar-logo-text leading-tight min-w-0">
-            <p class="text-[13.5px] font-semibold tracking-tight truncate" style="color:var(--text)">Primelink</p>
-            <p class="text-[10.5px] truncate" style="color:var(--text-subtle)">Management</p>
+            <p class="brand-name truncate">Primelink</p>
+            <p class="brand-sub truncate">Property Management</p>
         </div>
-    </div>
+    </a>
 
-    <!-- Navigation -->
-    <div class="flex-1 px-2.5 py-3 overflow-y-auto">
+    <nav class="sidebar-scroll">
         <?php include __DIR__ . '/sidebar_nav.php'; ?>
-    </div>
+    </nav>
 
-    <!-- User footer -->
-    <div class="p-2.5 shrink-0" style="border-top:1px solid var(--border);">
-        <a href="profile.php" class="sidebar-link group">
-            <div class="relative shrink-0">
-                <div class="w-6 h-6 rounded-md flex items-center justify-center text-[11px] font-semibold"
-                     style="background:var(--accent-green-light);color:var(--accent-green);">
-                    <?php echo $userInitial; ?>
-                </div>
-            </div>
-            <div class="flex-1 min-w-0 sidebar-profile-info leading-tight">
-                <p class="text-[12.5px] font-medium truncate" style="color:var(--text)"><?php echo htmlspecialchars($userName); ?></p>
-                <p class="text-[11px] truncate" style="color:var(--text-subtle)"><?php echo ucfirst($role); ?></p>
-            </div>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="shrink-0 sidebar-profile-info" style="color:var(--text-subtle)"><path d="m9 18 6-6-6-6"/></svg>
-        </a>
-        <a href="logout.php" class="sidebar-link">
-            <span class="sidebar-icon-wrap">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
-            </span>
-            <span class="sidebar-footer-logout-text">Sign out</span>
-        </a>
+    <div class="sidebar-user">
+        <div class="sidebar-user-card">
+            <a href="profile.php" class="flex items-center gap-2.5 min-w-0 flex-1" title="My profile">
+                <span class="avatar"><?php echo htmlspecialchars($userInitial); ?></span>
+                <span class="sidebar-profile-info min-w-0 leading-tight">
+                    <span class="sidebar-user-name block truncate"><?php echo htmlspecialchars($userName); ?></span>
+                    <span class="sidebar-user-role block truncate"><?php echo htmlspecialchars($_roleLabel); ?></span>
+                </span>
+            </a>
+            <a href="logout.php" class="sidebar-signout" title="Sign out" aria-label="Sign out">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+            </a>
+        </div>
     </div>
 </aside>
 
-<script>
-(function() {
-    const sidebar = document.getElementById('mainSidebar');
-    if (!sidebar) return;
-    if (localStorage.getItem('sidebarCollapsed') === '1') {
-        sidebar.classList.add('collapsed');
-    }
-})();
-function toggleSidebar() {
-    const sidebar = document.getElementById('mainSidebar');
-    if (!sidebar) return;
-    const isCollapsed = sidebar.classList.toggle('collapsed');
-    localStorage.setItem('sidebarCollapsed', isCollapsed ? '1' : '0');
-    const icon = document.getElementById('sidebarCollapseIcon');
-    if (icon) icon.style.transform = isCollapsed ? 'scaleX(-1)' : '';
-}
-</script>
+<!-- ===== MAIN COLUMN ===== -->
+<div class="flex-1 flex flex-col min-w-0" style="overflow-x:clip">
 
-<!-- ===== MAIN CONTENT WRAPPER ===== -->
-<div class="flex-1 flex flex-col min-w-0 overflow-hidden">
-
-    <!-- Top Bar -->
     <header class="topbar">
-        <!-- LEFT GROUP: toggle + search -->
         <div class="topbar-left">
-
-            <!-- Sidebar collapse (desktop) -->
-            <button onclick="toggleSidebar()" class="topbar-btn hidden lg:flex tooltip-wrap" aria-label="Toggle sidebar">
-                <span class="tooltip">Toggle sidebar</span>
-                <svg id="sidebarCollapseIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/></svg>
+            <button onclick="toggleSidebar()" class="topbar-btn hidden lg:flex" aria-label="Collapse or expand the sidebar" title="Collapse sidebar">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
             </button>
-
-            <!-- Hamburger (mobile) -->
             <button onclick="openMobileDrawer()" class="topbar-btn lg:hidden" aria-label="Open menu">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
             </button>
 
-            <!-- Page title (mobile) -->
-            <div class="lg:hidden flex-1 min-w-0">
-                <h2 class="text-[14px] font-semibold truncate" style="color:var(--text)"><?php echo isset($pageTitle) ? htmlspecialchars($pageTitle) : 'Dashboard'; ?></h2>
+            <div class="topbar-title">
+                <?php if ($_curPage !== 'dashboard.php'): ?>
+                <div class="tt-crumbs hidden sm:flex">
+                    <a href="dashboard.php">Home</a>
+                    <?php if (!empty($_crumb[1]) && !empty($_crumb[2]) && $_crumb[2] !== 'dashboard.php'): ?>
+                    <span class="breadcrumb-separator">/</span>
+                    <a href="<?php echo htmlspecialchars($_crumb[2]); ?>"><?php echo htmlspecialchars($_crumb[1]); ?></a>
+                    <?php endif; ?>
+                </div>
+                <?php endif; ?>
+                <div class="tt-page"><?php echo htmlspecialchars($_pageLabel); ?></div>
             </div>
+
+            <span class="topbar-divider hidden lg:block"></span>
 
             <!-- ── Global search ─────────────────────────────────── -->
             <div class="gsearch hidden lg:block" id="gsearch">
@@ -315,96 +318,92 @@ function toggleSidebar() {
             })();
             </script>
 
-        </div><!-- end topbar-left -->
+        </div><!-- /topbar-left -->
 
-        <!-- Right Actions -->
         <div class="topbar-right">
-            <!-- Dark mode toggle -->
-            <button onclick="toggleDarkMode()" class="topbar-btn tooltip-wrap" aria-label="Toggle theme">
-                <span class="tooltip">Toggle theme</span>
-                <svg class="dark:hidden" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
-                <svg class="hidden dark:block" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <button onclick="toggleDarkMode()" class="topbar-btn" aria-label="Switch between light and dark" title="Light / dark">
+                <svg class="dark:hidden" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                <svg class="hidden dark:block" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
             </button>
 
-            <!-- Notifications -->
-            <a href="notifications.php" class="topbar-btn relative tooltip-wrap" aria-label="Notifications">
-                <span class="tooltip">Notifications</span>
+            <a href="notifications.php" class="topbar-btn relative" aria-label="Notifications<?php echo $_unreadCount ? ' (' . (int)$_unreadCount . ' unread)' : ''; ?>" title="Notifications">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
                 <?php if ($_unreadCount > 0): ?>
-                <span class="absolute top-0.5 right-0.5 min-w-[15px] h-[15px] text-[9.5px] font-medium rounded-full flex items-center justify-center px-1 leading-none"
-                      style="background:var(--danger);color:#fff;"><?php echo $_unreadCount > 99 ? '99+' : $_unreadCount; ?></span>
-                <?php else: ?>
-                <span class="notif-dot"></span>
+                <span class="notif-count"><?php echo $_unreadCount > 99 ? '99+' : (int)$_unreadCount; ?></span>
                 <?php endif; ?>
             </a>
 
-            <?php if (in_array($userRole, ['admin','staff'])): ?>
-            <!-- Quick Create (+) -->
+            <?php if ($_qc): ?>
             <div class="quick-create-wrap">
-                <button onclick="toggleQuickCreate()" id="qcBtn"
-                    class="topbar-btn tooltip-wrap" style="background:var(--accent-green);color:#fff;border-color:var(--accent-green);"
-                    aria-label="Quick create">
-                    <span class="tooltip">Quick Create</span>
+                <button type="button" onclick="toggleMenu('quickCreateMenu')" data-menu-toggle id="qcBtn"
+                        class="btn-primary hidden sm:inline-flex" style="height:36px" aria-haspopup="true" aria-controls="quickCreateMenu">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
+                    New
+                </button>
+                <button type="button" onclick="toggleMenu('quickCreateMenu')" data-menu-toggle class="topbar-btn is-primary sm:hidden" aria-label="Create">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
                 </button>
-                <div id="quickCreateMenu" class="quick-create-menu">
-                    <div class="px-4 pt-3 pb-2">
-                        <p class="section-label">Quick create</p>
+                <div id="quickCreateMenu" class="quick-create-menu" role="menu">
+                    <p class="section-label px-2.5 pt-2 pb-1.5">Create</p>
+                    <?php foreach ($_qc as [$_m, $_href, $_label, $_sub, $_tone, $_icon]): ?>
+                    <a href="<?php echo htmlspecialchars($_href); ?>" role="menuitem">
+                        <span class="qc-icon" style="background:<?php echo $_tone; ?>14;color:<?php echo $_tone; ?>">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><?php echo $_icon; ?></svg>
+                        </span>
+                        <span class="min-w-0">
+                            <span class="block"><?php echo htmlspecialchars($_label); ?></span>
+                            <span class="qc-sub"><?php echo htmlspecialchars($_sub); ?></span>
+                        </span>
+                    </a>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+            <?php endif; ?>
+
+            <span class="topbar-divider hidden md:block mx-1"></span>
+
+            <div class="user-menu-wrap">
+                <button type="button" class="user-menu-btn" onclick="toggleMenu('userMenu')" data-menu-toggle aria-haspopup="true" aria-controls="userMenu">
+                    <span class="avatar avatar-sm"><?php echo htmlspecialchars($userInitial); ?></span>
+                    <span class="hidden md:block leading-tight">
+                        <span class="user-menu-name block max-w-[150px] truncate"><?php echo htmlspecialchars($userName); ?></span>
+                        <span class="user-menu-role block"><?php echo htmlspecialchars($_roleLabel); ?></span>
+                    </span>
+                    <svg class="hidden md:block" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--text-subtle)"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div id="userMenu" class="dropdown-menu" role="menu">
+                    <div class="dropdown-head">
+                        <p class="text-[13px] font-semibold truncate" style="color:var(--text)"><?php echo htmlspecialchars($userName); ?></p>
+                        <?php if ($userEmail !== ''): ?><p class="text-[12px] truncate" style="color:var(--text-subtle)"><?php echo htmlspecialchars($userEmail); ?></p><?php endif; ?>
                     </div>
-                    <a href="properties.php?action=new" onclick="closeQuickCreate()">
-                        <span class="qc-icon bg-blue-50 dark:bg-blue-900/30 text-blue-500"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/></svg></span>
-                        New Property
+                    <a href="profile.php" class="dropdown-item" role="menuitem">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-8 8-8s8 4 8 8"/></svg>
+                        My profile
                     </a>
-                    <a href="tenants.php?action=new" onclick="closeQuickCreate()">
-                        <span class="qc-icon bg-green-50 dark:bg-green-900/30 text-green-500"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></span>
-                        Register Tenant
+                    <a href="notifications.php" class="dropdown-item" role="menuitem">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                        Notifications
+                        <?php if ($_unreadCount > 0): ?><span class="badge badge-red ml-auto"><?php echo (int)$_unreadCount; ?></span><?php endif; ?>
                     </a>
-                    <a href="leases.php?action=new" onclick="closeQuickCreate()">
-                        <span class="qc-icon bg-purple-50 dark:bg-purple-900/30 text-purple-500"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>
-                        Create Lease
+                    <?php if ($role === 'admin'): ?>
+                    <a href="settings.php" class="dropdown-item" role="menuitem">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                        Settings
                     </a>
-                    <a href="financials.php?action=new" onclick="closeQuickCreate()">
-                        <span class="qc-icon bg-orange-50 dark:bg-orange-900/30 text-orange-500"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" x2="12" y1="2" y2="22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span>
-                        Record Payment
-                    </a>
-                    <a href="maintenance.php?action=new" onclick="closeQuickCreate()">
-                        <span class="qc-icon bg-red-50 dark:bg-red-900/30 text-red-500"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></span>
-                        Log Maintenance
-                    </a>
-                    <a href="tokens.php?action=new" onclick="closeQuickCreate()">
-                        <span class="qc-icon bg-yellow-50 dark:bg-yellow-900/30 text-yellow-600"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></span>
-                        Issue Token
+                    <?php endif; ?>
+                    <button type="button" class="dropdown-item" onclick="toggleDarkMode()" role="menuitem">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                        <span data-theme-label>Dark mode</span>
+                    </button>
+                    <div class="dropdown-sep"></div>
+                    <a href="logout.php" class="dropdown-item is-danger" role="menuitem">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+                        Sign out
                     </a>
                 </div>
             </div>
-            <script>
-            function toggleQuickCreate(){const m=document.getElementById('quickCreateMenu');if(m)m.classList.toggle('open');}
-            function closeQuickCreate(){const m=document.getElementById('quickCreateMenu');if(m)m.classList.remove('open');}
-            document.addEventListener('click',e=>{const btn=document.getElementById('qcBtn');const m=document.getElementById('quickCreateMenu');if(m&&btn&&!btn.contains(e.target)&&!m.contains(e.target))m.classList.remove('open');});
-            </script>
-            <?php endif; ?>
-
-            <!-- User Avatar -->
-            <a href="profile.php" class="w-7 h-7 rounded-md flex items-center justify-center text-[11.5px] font-semibold shrink-0 tooltip-wrap ml-1"
-               style="background:var(--accent-green-light);color:var(--accent-green);">
-                <span class="tooltip">My profile</span>
-                <?php echo $userInitial; ?>
-            </a>
         </div>
     </header>
 
-    <!-- Breadcrumb bar (desktop only) -->
-    <?php if ($_curPage !== 'dashboard.php' && $_crumb[1] !== null): ?>
-    <div class="breadcrumb-bar hidden lg:flex">
-        <a href="dashboard.php">Home</a>
-        <?php if ($_crumb[1] && $_crumb[2]): ?>
-        <span class="breadcrumb-separator">›</span>
-        <a href="<?php echo $_crumb[2]; ?>"><?php echo $_crumb[1]; ?></a>
-        <?php endif; ?>
-        <span class="breadcrumb-separator">›</span>
-        <span class="breadcrumb-current"><?php echo $_crumb[0]; ?></span>
-    </div>
-    <?php endif; ?>
-
-    <!-- Page Content -->
-    <main class="flex-1 p-4 lg:p-6">
+    <!-- Page content -->
+    <main class="app-main">

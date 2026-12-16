@@ -1044,11 +1044,14 @@ include __DIR__ . '/includes/sidebar.php';
     <!-- ════════════════════════════════════════════════════════════ -->
     <div id="tab_documents" class="space-y-5 <?php echo $tab !== 'documents' ? 'hidden' : ''; ?>">
 
-        <!-- Upload form -->
-        <div class="glass-card p-6">
-            <h3 class="font-black text-slate-900 dark:text-white mb-5">Upload Document</h3>
+        <!-- Upload: a pop-up, opened from the list header -->
+        <div class="modal-overlay" id="llUploadModal" style="display:none;">
+        <div class="modal-card max-w-md">
+            <button type="button" onclick="closeModal('llUploadModal')" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+            <h2>Upload document</h2>
+            <p>Kept on <?php echo htmlspecialchars($ll['full_name'] ?? 'the landlord'); ?>'s file.</p>
             <form action="actions/landlord_actions.php" method="POST" enctype="multipart/form-data"
-                  class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+                  class="space-y-4">
                 <input type="hidden" name="action" value="upload_document">
                 <input type="hidden" name="landlord_id" value="<?php echo $landlordId; ?>">
                 <input type="hidden" name="_redirect" value="<?php echo urlencode('landlord_profile.php?id=' . $landlordId . '&tab=documents&success=Document+uploaded.'); ?>">
@@ -1070,16 +1073,19 @@ include __DIR__ . '/includes/sidebar.php';
                            accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.xls,.xlsx"
                            class="form-input file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-black file:bg-slate-200 dark:file:bg-slate-700 file:text-slate-700 dark:file:text-slate-300 cursor-pointer">
                 </div>
-                <div class="sm:col-span-3">
-                    <button type="submit" class="btn-green px-6 py-2.5">Upload Document</button>
-                </div>
+                <button type="submit" class="btn-primary">Upload document</button>
             </form>
+        </div>
         </div>
 
         <!-- Documents list -->
         <div class="glass-card overflow-hidden">
             <div class="p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                 <h3 class="font-black text-slate-900 dark:text-white">Documents (<?php echo count($documents); ?>)</h3>
+                <button type="button" class="btn-primary text-xs" onclick="openModal('llUploadModal')">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
+                    Upload document
+                </button>
             </div>
             <?php if (empty($documents)): ?>
             <p class="p-12 text-center text-slate-400 italic">No documents uploaded yet.</p>

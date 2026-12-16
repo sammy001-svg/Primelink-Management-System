@@ -211,29 +211,36 @@ td.m, th.m { text-align:right; white-space:nowrap; font-variant-numeric:tabular-
             were recorded before "Paid from" existed, so no cash book shows them. Assign them to the account they were paid from.
         </p>
         <?php if ($canPrepare): ?>
-        <form method="POST" action="actions/reconciliation_actions.php" class="flex flex-wrap items-end gap-4"
-              onsubmit="return confirm('Assign these payments to the chosen account?')">
-            <input type="hidden" name="action" value="assign_outflows">
-            <div class="space-y-1.5">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Which</label>
-                <select name="what" class="field-input">
-                    <option value="both">Remittances and expenses</option>
-                    <option value="payouts">Landlord remittances only</option>
-                    <option value="expenses">Expenses only</option>
-                </select>
+        <button type="button" class="btn-primary" onclick="openModal('assignModal')">Assign to an account…</button>
+
+        <div class="modal-overlay" id="assignModal" style="display:none;">
+            <div class="modal-card max-w-md">
+                <button type="button" onclick="closeModal('assignModal')" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+                <h2>Assign payments out to an account</h2>
+                <p>Remittances and expenses recorded without a "Paid from" account join that account's cash book.</p>
+                <form method="POST" action="actions/reconciliation_actions.php" class="space-y-4"
+                      data-confirm="Assign these payments to the chosen account? They will appear in its cash book for reconciliation.">
+                    <input type="hidden" name="action" value="assign_outflows">
+                    <div>
+                        <label class="form-label">Which payments</label>
+                        <select name="what" class="field-input">
+                            <option value="both">Remittances and expenses</option>
+                            <option value="payouts">Landlord remittances only</option>
+                            <option value="expenses">Expenses only</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="form-label">Remittance method</label>
+                        <select name="method" class="field-input">
+                            <option value="">Any</option>
+                            <?php foreach (['Bank Transfer', 'M-Pesa', 'Cheque', 'Cash'] as $m): ?><option value="<?php echo $e($m); ?>"><?php echo $e($m); ?></option><?php endforeach; ?>
+                        </select>
+                    </div>
+                    <?php echo renderBankAccountSelect($pdo, ['label' => 'Paid from', 'id' => 'assign_account', 'class' => 'field-input', 'label_class' => 'form-label']); ?>
+                    <button type="submit" class="btn-primary">Assign</button>
+                </form>
             </div>
-            <div class="space-y-1.5">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Remittance method</label>
-                <select name="method" class="field-input">
-                    <option value="">Any</option>
-                    <?php foreach (['Bank Transfer', 'M-Pesa', 'Cheque', 'Cash'] as $m): ?><option value="<?php echo $e($m); ?>"><?php echo $e($m); ?></option><?php endforeach; ?>
-                </select>
-            </div>
-            <div class="min-w-[240px]">
-                <?php echo renderBankAccountSelect($pdo, ['label' => 'Paid from', 'id' => 'assign_account', 'class' => 'field-input']); ?>
-            </div>
-            <button type="submit" class="btn-primary">Assign</button>
-        </form>
+        </div>
         <?php endif; ?>
     </div>
     <?php endif; ?>
@@ -398,13 +405,26 @@ td.m, th.m { text-align:right; white-space:nowrap; font-variant-numeric:tabular-
         <div class="glass-card p-5 xl:col-span-2 space-y-3">
             <h2 class="text-sm font-black uppercase tracking-widest" style="color:var(--text)">Sign off</h2>
             <?php if ($canSignOff && empty($control['error'])): ?>
-            <form method="POST" action="actions/reconciliation_actions.php" class="space-y-3">
-                <input type="hidden" name="action" value="debtors_signoff">
-                <input type="hidden" name="as_at" value="<?php echo $e($asAt); ?>">
-                <textarea name="notes" rows="3" class="field-input w-full" placeholder="<?php echo $diffOk ? 'Optional note' : 'Explain the difference (required)'; ?>"
-                          <?php echo $diffOk ? '' : 'required'; ?>></textarea>
-                <button type="submit" class="btn-green w-full justify-center">Sign off as at <?php echo $e(stmtDate($asAt)); ?></button>
-            </form>
+            <p class="text-xs" style="color:var(--text-muted)">Record that the receivables ledger was checked against tenant accounts as at <?php echo $e(stmtDate($asAt)); ?>.</p>
+            <button type="button" class="btn-green w-full" onclick="openModal('signoffModal')">Sign off as at <?php echo $e(stmtDate($asAt)); ?></button>
+
+            <div class="modal-overlay" id="signoffModal" style="display:none;">
+                <div class="modal-card max-w-md">
+                    <button type="button" onclick="closeModal('signoffModal')" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+                    <h2>Sign off debtors reconciliation</h2>
+                    <p>As at <?php echo $e(stmtDate($asAt)); ?> — <?php echo $diffOk ? 'the ledger agrees with tenant accounts.' : 'there is an unexplained difference of ' . $e(recMoney($control['difference'])) . '.'; ?></p>
+                    <form method="POST" action="actions/reconciliation_actions.php" class="space-y-4">
+                        <input type="hidden" name="action" value="debtors_signoff">
+                        <input type="hidden" name="as_at" value="<?php echo $e($asAt); ?>">
+                        <div>
+                            <label class="form-label"><?php echo $diffOk ? 'Note (optional)' : 'Explain the difference'; ?></label>
+                            <textarea name="notes" rows="4" class="field-input" placeholder="<?php echo $diffOk ? 'Anything a reviewer should know' : 'What causes the difference and what will be done about it'; ?>"
+                                      <?php echo $diffOk ? '' : 'required'; ?>></textarea>
+                        </div>
+                        <button type="submit" class="btn-green">Sign off</button>
+                    </form>
+                </div>
+            </div>
             <?php else: ?>
             <p class="text-xs" style="color:var(--text-muted)">Signing off needs permission to complete reconciliations.</p>
             <?php endif; ?>

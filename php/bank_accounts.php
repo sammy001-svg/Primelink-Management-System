@@ -136,30 +136,35 @@ include __DIR__ . '/includes/sidebar.php';
         </div>
         <?php endif; ?>
 
-        <form action="actions/bank_account_actions.php" method="POST"
-              class="flex flex-wrap items-end gap-4"
-              onsubmit="return confirm('Assign the matching unbanked payments to this account?')">
-            <input type="hidden" name="action" value="bank_unassigned">
-            <input type="hidden" name="_redirect" value="../bank_accounts.php">
+        <button type="button" class="btn-primary" onclick="openModal('backfillModal')">Assign to an account…</button>
+    </div>
 
-            <div class="space-y-1.5 min-w-[200px]">
-                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Payment Method</label>
-                <select name="payment_method" class="form-input">
-                    <option value="">All unbanked payments</option>
-                    <?php foreach ($unbankedByMethod as $m): ?>
-                    <?php if ($m['method'] !== 'Unknown'): ?>
-                    <option value="<?php echo htmlspecialchars((string)$m['method']); ?>">
-                        <?php echo htmlspecialchars((string)$m['method']); ?> (<?php echo (int)$m['cnt']; ?>)
-                    </option>
-                    <?php endif; ?>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div class="min-w-[220px]">
-                <?php echo renderBankAccountSelect($pdo, ['label' => 'Banked Into', 'id' => 'backfill_account']); ?>
-            </div>
-            <button type="submit" class="btn-primary text-xs px-6 py-3">Assign</button>
-        </form>
+    <div class="modal-overlay" id="backfillModal" style="display:none;">
+        <div class="modal-card max-w-md">
+            <button type="button" onclick="closeModal('backfillModal')" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+            <h2>Assign unbanked payments</h2>
+            <p>Tie payments recorded without an account to the account the money went into.</p>
+            <form action="actions/bank_account_actions.php" method="POST" class="space-y-4"
+                  data-confirm="Assign the matching unbanked payments to this account?">
+                <input type="hidden" name="action" value="bank_unassigned">
+                <input type="hidden" name="_redirect" value="../bank_accounts.php">
+                <div>
+                    <label class="form-label">Payment method</label>
+                    <select name="payment_method" class="form-input">
+                        <option value="">All unbanked payments</option>
+                        <?php foreach ($unbankedByMethod as $m): ?>
+                        <?php if ($m['method'] !== 'Unknown'): ?>
+                        <option value="<?php echo htmlspecialchars((string)$m['method']); ?>">
+                            <?php echo htmlspecialchars((string)$m['method']); ?> (<?php echo (int)$m['cnt']; ?>)
+                        </option>
+                        <?php endif; ?>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <?php echo renderBankAccountSelect($pdo, ['label' => 'Banked into', 'id' => 'backfill_account', 'label_class' => 'form-label']); ?>
+                <button type="submit" class="btn-primary">Assign</button>
+            </form>
+        </div>
     </div>
     <?php endif; ?>
 
