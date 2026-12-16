@@ -155,7 +155,7 @@ tr.tot td { font-weight:800; background:#f8fafc; padding:8px 6px; border-bottom:
                     <?php foreach ($d['earnings'] as [$l, $v]): ?>
                     <tr><td><?php echo $h($l); ?></td><td class="n <?php echo $v < 0 ? 'neg' : ''; ?>"><?php echo $amt($v); ?></td></tr>
                     <?php endforeach; ?>
-                    <tr class="tot"><td>Gross pay</td><td class="n"><?php echo number_format((float)$e['gross_pay'], 2); ?></td></tr>
+                    <tr class="tot"><td><?php echo $h($d['earn_label']); ?></td><td class="n"><?php echo number_format((float)$d['earn_total'], 2); ?></td></tr>
                 </table>
             </div>
             <div>
@@ -170,7 +170,7 @@ tr.tot td { font-weight:800; background:#f8fafc; padding:8px 6px; border-bottom:
         </div>
 
         <div class="net">
-            <div><small>NET PAY</small><span>Paid to <?php echo $h($d['pay_to']); ?></span></div>
+            <div><small>NET PAY</small><span><?php echo $d['paid'] ? '' : 'Paid to '; ?><?php echo $h($d['pay_to']); ?></span></div>
             <b>KSh <?php echo number_format((float)$e['net_pay'], 2); ?></b>
         </div>
 

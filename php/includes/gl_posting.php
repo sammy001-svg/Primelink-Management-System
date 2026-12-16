@@ -171,6 +171,20 @@ function ensureGlSchema(PDO $pdo): void {
     } catch (PDOException $e) {}
 }
 
+/** What an automatic journal was posted from, in words, for the journals page. */
+function glSourceLabel(?string $type): string {
+    return [
+        'invoice'   => 'a tenant invoice',
+        'receipt'   => 'a tenant receipt',
+        'payroll'   => 'an approved payroll',
+        'salarypay' => 'salaries paid',
+        'statremit' => 'a statutory remittance',
+        'loandisb'  => 'a staff loan paid out',
+        'loanwo'    => 'a staff loan written off',
+        'loanrepay' => 'a staff loan repayment',
+    ][(string)$type] ?? 'the system';
+}
+
 function glEnabled(PDO $pdo): bool {
     return getSetting($pdo, 'gl_auto_post', '1') !== '0';
 }

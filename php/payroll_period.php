@@ -318,8 +318,7 @@ include __DIR__ . '/includes/payroll_hub/styles.php';
                 <thead>
                     <tr>
                         <th>Employee</th><th>Basic</th><th>Allowances &amp; other</th><th>Gross</th>
-                        <th>NSSF</th><th>SHIF</th><th>Housing</th><th>PAYE</th><th>Loans</th><th>Other ded.</th><th>Net pay</th>
-                        <?php if ($isFinal): ?><th>Paid</th><?php endif; ?><th></th>
+                        <th>NSSF</th><th>SHIF</th><th>Housing</th><th>PAYE</th><th>Loans</th><th>Other ded.</th><th>Net pay</th><th></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -352,18 +351,16 @@ include __DIR__ . '/includes/payroll_hub/styles.php';
                         <td class="tax"><?php echo number_format((float)$r['paye'], 0); ?></td>
                         <td><?php echo $recov > 0 ? number_format($recov, 0) : '—'; ?></td>
                         <td title="<?php echo $e($tip); ?>"><?php echo $other > 0 ? number_format($other, 0) : '—'; ?></td>
-                        <td class="net"><?php echo number_format((float)$r['net_pay'], 0); ?></td>
-                        <?php if ($isFinal): $left = round((float)$r['net_pay'] - $paid, 2); ?>
-                        <td>
-                            <?php if ((float)$r['net_pay'] <= 0): ?><span style="color:var(--text-subtle)">—</span>
-                            <?php elseif ($left <= 0.009): ?><span class="ph-pay" style="color:#15803d"><i></i>Paid</span>
-                            <?php elseif ($paid > 0): ?><span class="ph-pay" style="color:#b45309"><i></i><?php echo number_format($left, 0); ?> left</span>
-                            <?php else: ?><span class="ph-pay" style="color:var(--text-subtle)"><i></i>Unpaid</span><?php endif; ?>
+                        <td class="net"><?php echo number_format((float)$r['net_pay'], 0); ?>
+                            <?php if ($isFinal && (float)$r['net_pay'] > 0): $left = round((float)$r['net_pay'] - $paid, 2); ?>
+                            <?php if ($left <= 0.009): ?><span class="ph-pay justify-end" style="color:#15803d;margin-top:2px"><i></i>Paid</span>
+                            <?php elseif ($paid > 0): ?><span class="ph-pay justify-end" style="color:#b45309;margin-top:2px"><i></i><?php echo number_format($left, 0); ?> left</span>
+                            <?php else: ?><span class="ph-pay justify-end" style="color:var(--text-subtle);margin-top:2px;font-weight:600"><i></i>Unpaid</span><?php endif; ?>
+                            <?php endif; ?>
                         </td>
-                        <?php endif; ?>
                         <td>
                             <div class="flex gap-1 justify-end">
-                                <a href="payslip.php?entry_id=<?php echo $e($r['id']); ?>" target="_blank" class="ph-mini">Payslip</a>
+                                <a href="payslip.php?entry_id=<?php echo $e($r['id']); ?>" target="_blank" class="ph-mini" title="Payslip">Slip</a>
                                 <?php if ($canEdit && $status === 'Processing'): ?>
                                 <button type="button" class="ph-mini" onclick='openEditEntry(<?php echo json_encode($r, JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP); ?>)'>Edit</button>
                                 <?php endif; ?>
@@ -387,8 +384,7 @@ include __DIR__ . '/includes/payroll_hub/styles.php';
                         <td class="tax"><?php echo number_format($t['paye'], 0); ?></td>
                         <td><?php echo number_format($t['loan_deduction'] + $t['advance_deduction'], 0); ?></td>
                         <td><?php echo number_format($t['helb'] + $t['other_deductions'] + $t['pension_employee'] + $t['item_deductions'], 0); ?></td>
-                        <td class="net"><?php echo number_format($t['net_pay'], 0); ?></td>
-                        <?php if ($isFinal): ?><td><?php echo $paySum ? $e($paySum['status']) : ''; ?></td><?php endif; ?>
+                        <td class="net"><?php echo number_format($t['net_pay'], 0); ?><?php if ($paySum): ?><div style="font-size:10.5px;color:var(--text-subtle);font-weight:600"><?php echo $e($paySum['status']); ?></div><?php endif; ?></td>
                         <td></td>
                     </tr>
                 </tfoot>

@@ -60,7 +60,11 @@ function payslipData(PDO $pdo, string $entryId): ?array {
     $f   = fn($k) => (float)($r[$k] ?? 0);
 
     // ── Earnings and deductions, only the lines that apply ────────────
+    $items = entryItems($pdo, (string)$r['id']);
     $earn = [['Basic salary', $f('basic_salary')]];
+    if ($f('prorata_deduction') > 0) {
+        $earn[] = ['Part month — ' . rtrim(rtrim(number_format($f('employed_days'), 1), '0'), '.') . ' of ' . (int)$f('work_days') . ' days', -$f('prorata_deduction')];
+    }
     if ($f('unpaid_leave_deduction') > 0) {
         $days    = rtrim(rtrim(number_format($f('unpaid_leave_days'), 1), '0'), '.');
         $earn[]  = ['Less unpaid leave (' . $days . ' day' . ($days === '1' ? '' : 's') . ')', -$f('unpaid_leave_deduction')];
@@ -69,6 +73,14 @@ function payslipData(PDO $pdo, string $entryId): ?array {
               ['medical_allowance', 'Medical allowance'], ['other_allowances', 'Other allowances'],
               ['commission', 'Commission & bonuses']] as [$k, $l]) {
         if ($f($k) > 0) $earn[] = [$l, $f($k)];
+    }
+    $qty = function (array $i): string {
+        if ($i['quantity'] === null || (float)$i['quantity'] <= 0) return '';
+        $q = rtrim(rtrim(number_format((float)$i['quantity'], 2), '0'), '.');
+        return stripos($i['name'], 'overtime') !== false ? " ({$q} h)" : (preg_match('/days|leave pay|notice|per diem|absence/i', $i['name']) && !preg_match('/\d+ days/', $i['name']) ? " ({$q} days)" : '');
+    };
+    foreach ($items as $i) {
+        if ($i['kind'] === 'earning') $earn[] = [$i['name'] . $qty($i) . ((int)$i['taxable'] === 1 ? '' : ' — not taxable'), (float)$i['amount']];
     }
 
     $ded = [
@@ -81,11 +93,22 @@ function payslipData(PDO $pdo, string $entryId): ?array {
               ['advance_deduction', 'Salary advance recovery'], ['other_deductions', 'Other deductions']] as [$k, $l]) {
         if ($f($k) > 0) $ded[] = [$l, $f($k)];
     }
+    foreach ($items as $i) {
+        if ($i['kind'] === 'deduction') $ded[] = [$i['name'] . $qty($i), (float)$i['amount']];
+    }
+    // Hand adjustments to an entry are not itemised; show any difference as one line
+    $itemDed = array_sum(array_map(fn($i) => $i['kind'] === 'deduction' ? (float)$i['amount'] : 0.0, $items));
+    if ($f('pension_employee') + $f('item_deductions') - $itemDed > 0.009) $ded[] = ['Other deductions', round($f('pension_employee') + $f('item_deductions') - $itemDed, 2)];
 
     // ── PAYE working ──────────────────────────────────────────────────
     $tax = [['Gross pay', $f('gross_pay')]];
-    $allowable = $f('allowable_deductions') ?: $f('gross_pay') - $f('taxable_pay');
-    if ($allowable > 0) $tax[] = ['Less allowable deductions', -$allowable];
+    if ($f('benefits_in_kind') > 0) {
+        foreach ($items as $i) if ($i['kind'] === 'benefit') $tax[] = ['Add ' . $i['name'] . ' (not paid in cash)', (float)$i['amount']];
+    }
+    $allowable = $f('allowable_deductions') ?: $f('gross_pay') + $f('benefits_in_kind') - $f('taxable_pay');
+    if ($f('pension_employee') > 0) $tax[] = ['Less NSSF + pension', -$f('pension_relief')];
+    if ($allowable > 0 && $f('pension_employee') > 0) $allowable -= $f('pension_relief');
+    if ($allowable > 0.004) $tax[] = ['Less ' . ($f('pension_employee') > 0 ? 'SHIF, AHL & other' : 'allowable deductions'), -$allowable];
     $tax[] = ['Taxable pay', $f('taxable_pay'), true];
     $tax[] = ['Tax charged', $f('paye_before_relief')];
     $tax[] = ['Less personal relief', -$f('personal_relief')];
@@ -98,6 +121,7 @@ function payslipData(PDO $pdo, string $entryId): ?array {
         ['Housing Levy (employer)',  $f('housing_levy_employer')],
         ['NITA levy',                $f('nita_employer') ?: ($f('gross_pay') > 0 ? NITA_LEVY : 0)],
     ];
+    foreach ($items as $i) if ($i['kind'] === 'employer') $employer[] = [$i['name'], (float)$i['amount']];
 
     // ── Year to date: finalised months of the year, plus this one ─────
     $ytd = ['gross_pay' => 0, 'taxable_pay' => 0, 'paye' => 0, 'nssf_employee' => 0, 'shif' => 0, 'housing_levy' => 0, 'net_pay' => 0];
@@ -139,8 +163,28 @@ function payslipData(PDO $pdo, string $entryId): ?array {
         $bank = $b->fetch() ?: null;
     } catch (PDOException $e) {}
 
+    // ── Paid? ─────────────────────────────────────────────────────────
+    $paid = null;
+    try {
+        $pq = $pdo->prepare("SELECT SUM(amount) AS amount, MAX(paid_on) AS paid_on, MAX(method) AS method FROM payroll_payments WHERE entry_id = ?");
+        $pq->execute([$r['id']]);
+        $p = $pq->fetch();
+        if ($p && (float)$p['amount'] > 0) $paid = ['amount' => (float)$p['amount'], 'on' => $p['paid_on'], 'method' => $p['method']];
+    } catch (PDOException $e) {}
+    $how    = employeePayDetails($pdo, [$emp])[$emp] ?? null;
+    $payTo  = $bank ? trim($bank['bank_name'] . ' · ' . ($bank['branch_name'] ? $bank['branch_name'] . ' · ' : '') . 'A/c ' . $bank['account_no']) : 'Bank details not on file';
+    if ($how && $how['ready']) $payTo = $how['label'];
+    if ($paid) {
+        $payTo = ($paid['amount'] >= $f('net_pay') - 0.009 ? 'Paid ' : 'Part paid (' . number_format($paid['amount'], 2) . ') ')
+               . date('j M Y', strtotime($paid['on'])) . ' by ' . $paid['method'] . ($how && $how['ready'] ? ' · ' . $how['label'] : '');
+    }
+    $earnTotal = $f('gross_pay') + $f('nontax_earnings');
+
     return [
         'entry'    => $r,
+        'earn_total' => $earnTotal,
+        'earn_label' => $f('nontax_earnings') > 0 ? 'Total earnings' : 'Gross pay',
+        'paid'     => $paid,
         'period'   => periodLabel($Y, $M),
         'year'     => $Y,
         'month'    => $M,
@@ -154,7 +198,7 @@ function payslipData(PDO $pdo, string $entryId): ?array {
         'leave'    => leaveSnapshot($pdo, $emp, $Y),
         'owing'    => $owing,
         'bank'     => $bank,
-        'pay_to'   => $bank ? trim($bank['bank_name'] . ' · ' . ($bank['branch_name'] ? $bank['branch_name'] . ' · ' : '') . 'A/c ' . $bank['account_no']) : 'Bank details not on file',
+        'pay_to'   => $payTo,
         'details'  => [
             ['Employee',    $r['full_name']],
             ['Staff no.',   $r['staff_no'] ?: '—'],
@@ -235,7 +279,7 @@ function payslipPdfPage(PdfWriter $pdf, array $d, array $co): void {
         return $y + 18;
     };
     $e  = $d['entry'];
-    $y1 = $table($M, $y, 'Earnings', $d['earnings'], 'Gross pay', (float)$e['gross_pay']);
+    $y1 = $table($M, $y, 'Earnings', $d['earnings'], $d['earn_label'], (float)$d['earn_total']);
     $y2 = $table($M + $colW + 20, $y, 'Deductions', $d['deductions'], 'Total deductions', (float)$e['total_deductions']);
     $y  = max($y1, $y2) + 8;
 
@@ -243,7 +287,7 @@ function payslipPdfPage(PdfWriter $pdf, array $d, array $co): void {
     $pdf->rect($M, $y, $R - $M, 46, [0.92, 0.98, 0.94], [0.73, 0.90, 0.78], 0.8);
     $pdf->rect($M, $y, 5, 46, $GREEN);
     $pdf->text($M + 16, $y + 19, 'NET PAY', 8, 'B', 'L', [0.09, 0.40, 0.20]);
-    $pdf->text($M + 16, $y + 33, $pdf->fit('Paid to ' . $d['pay_to'], 300, 7.6), 7.6, 'R', 'L', [0.25, 0.35, 0.30]);
+    $pdf->text($M + 16, $y + 33, $pdf->fit(($d['paid'] ? '' : 'Paid to ') . $d['pay_to'], 320, 7.6), 7.6, 'R', 'L', [0.25, 0.35, 0.30]);
     $pdf->text($R - 14, $y + 30, 'KSh ' . number_format((float)$e['net_pay'], 2), 18, 'B', 'R', [0.05, 0.33, 0.16]);
     $y += 64;
 

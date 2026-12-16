@@ -224,6 +224,45 @@ function payrollChecks(PDO $pdo, array $period, array $entries): array {
             $add('info', $r, 'Not on last month\'s payroll.');
         }
     }
+    // Final dues that have been cancelled since the payroll was generated
+    $finalIds = array_filter(array_column($entries, 'final_dues_id'));
+    if ($finalIds) {
+        try {
+            $st = $pdo->prepare("SELECT id FROM payroll_final_dues WHERE status = 'Cancelled' AND id IN (" . implode(',', array_fill(0, count($finalIds), '?')) . ")");
+            $st->execute(array_values($finalIds));
+            $cancelled = array_flip($st->fetchAll(PDO::FETCH_COLUMN));
+            foreach ($entries as $r) {
+                if (!empty($r['final_dues_id']) && isset($cancelled[$r['final_dues_id']])) {
+                    $add('error', $r, 'Their final dues were cancelled after this payroll was generated — re-generate it.');
+                }
+            }
+        } catch (PDOException $e) {}
+    }
+
+    // Anything that changes pay recorded after the payroll was generated
+    if (!empty($period['generated_at'])) {
+        $Y = (int)$period['period_year']; $M = (int)$period['period_month'];
+        $since = [];
+        $probe = [
+            ['one-off item',    "SELECT COUNT(*) FROM payroll_variations WHERE period_year = ? AND period_month = ? AND created_at > ?", [$Y, $M]],
+            ['recurring item',  "SELECT COUNT(*) FROM payroll_employee_items WHERE (start_year * 12 + start_month) <= ? AND created_at > ?", [ymIndex($Y, $M)]],
+            ['commission',      "SELECT COUNT(*) FROM staff_commissions WHERE period_year = ? AND period_month = ? AND status = 'Approved' AND approved_at > ?", [$Y, $M]],
+            ['final dues',      "SELECT COUNT(*) FROM payroll_final_dues WHERE pay_year = ? AND pay_month = ? AND status = 'Approved' AND approved_at > ?", [$Y, $M]],
+        ];
+        foreach ($probe as [$what, $sql, $args]) {
+            try {
+                $st = $pdo->prepare($sql);
+                $st->execute(array_merge($args, [$period['generated_at']]));
+                if (($n = (int)$st->fetchColumn()) > 0) $since[] = $n . ' ' . $what . ($n === 1 ? '' : 's');
+            } catch (PDOException $e) {}
+        }
+        if ($since) {
+            $out['items'][] = ['level' => 'warning', 'entry_id' => '', 'employee_id' => '', 'name' => 'Payroll',
+                               'text' => implode(', ', $since) . ' added since it was generated — re-generate to include ' . (count($since) === 1 && str_starts_with($since[0], '1 ') ? 'it' : 'them') . '.'];
+            $out['warnings']++;
+        }
+    }
+
     $order = ['error' => 0, 'warning' => 1, 'info' => 2];
     usort($out['items'], fn($a, $b) => [$order[$a['level']], $a['name']] <=> [$order[$b['level']], $b['name']]);
     return $out;

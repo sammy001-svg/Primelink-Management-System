@@ -312,15 +312,3 @@ function payrollGlSync(PDO $pdo, string $type, string $id): void {
         error_log("payroll ledger ({$type} {$id}): " . $e->getMessage());
     }
 }
-
-/** How a source type reads on the journals page. */
-function payrollGlSourceLabel(?string $type): ?string {
-    return [
-        'payroll'   => 'an approved payroll',
-        'salarypay' => 'salaries paid',
-        'statremit' => 'a statutory remittance',
-        'loandisb'  => 'a staff loan paid out',
-        'loanwo'    => 'a staff loan written off',
-        'loanrepay' => 'a staff loan repayment',
-    ][(string)$type] ?? null;
-}

@@ -734,8 +734,11 @@ include __DIR__ . '/includes/sidebar.php';
     <div class="glass-card overflow-hidden">
         <div class="px-5 py-3 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
             <h3 class="font-bold text-slate-900 dark:text-white">Payslip History</h3>
-            <a href="p9.php?year=<?php echo date('Y'); ?>&employee_id=<?php echo urlencode($empId); ?>" target="_blank"
-               class="text-xs text-blue-500 hover:underline font-bold">📄 P9 (<?php echo date('Y'); ?>)</a>
+            <div class="flex items-center gap-3">
+                <a href="payroll_employee.php?id=<?php echo urlencode($empId); ?>" class="text-xs font-bold hover:underline" style="color:var(--accent)">Full pay record →</a>
+                <a href="p9.php?year=<?php echo date('Y'); ?>&employee_id=<?php echo urlencode($empId); ?>" target="_blank"
+                   class="text-xs text-blue-500 hover:underline font-bold">P9 (<?php echo date('Y'); ?>)</a>
+            </div>
         </div>
         <?php if (!$payslips): ?>
         <div class="p-8 text-center text-slate-400 text-sm">No finalised payslips yet.</div>

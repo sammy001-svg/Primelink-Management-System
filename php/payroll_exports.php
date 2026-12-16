@@ -11,6 +11,9 @@
  *                    nita        NITA levy schedule (Excel)
  *                    helb        HELB deductions schedule (Excel)
  *                    summary     statutory remittance summary to sign off (PDF)
+ *                    eft         bank transfer file: one line per person paid by bank (CSV)
+ *                    mpesa       M-Pesa bulk payment file (CSV)
+ *                    advice      payment instruction letter to the bank (PDF)
  *
  * The schedules carry every figure a return needs, laid out to copy into the
  * authority's template or portal. Totals are live formulas.
@@ -58,6 +61,122 @@ function splitName(string $name): array {
     return [$last, implode(' ', $parts)];
 }
 $f = fn(array $r, string $k) => round((float)($r[$k] ?? 0), 2);
+
+/* ═══════════════════════════════════════════════════════════════════════
+   PAYING STAFF: BANK FILE, M-PESA FILE, PAYMENT INSTRUCTION
+   ═══════════════════════════════════════════════════════════════════════ */
+
+if (in_array($type, ['eft', 'mpesa', 'advice'], true)) {
+    $how    = employeePayDetails($pdo, array_column($rows, 'employee_id'));
+    $paidBy = periodPaidByEntry($pdo, $periodId);
+    $want   = $type === 'mpesa' ? 'M-Pesa' : 'Bank Transfer';
+    $ref    = 'SALARY ' . strtoupper(date('M Y', mktime(0, 0, 0, $M, 1, $Y)));
+
+    // What is still to pay to each person paid this way; once all are paid, the full net pay
+    $lines = [];
+    foreach ($rows as $r) {
+        $h = $how[$r['employee_id']] ?? null;
+        if (!$h || $h['method'] !== $want || (float)$r['net_pay'] <= 0) continue;
+        $lines[] = ['r' => $r, 'h' => $h, 'left' => round((float)$r['net_pay'] - ($paidBy[$r['id']]['paid'] ?? 0), 2), 'net' => (float)$r['net_pay']];
+    }
+    $owing = array_filter($lines, fn($l) => $l['left'] > 0.009);
+    foreach ($lines as &$l) $l['amount'] = $owing ? $l['left'] : $l['net'];
+    unset($l);
+    if ($owing) $lines = array_values(array_filter($lines, fn($l) => $l['left'] > 0.009));
+
+    // Spreadsheet formulas cannot be smuggled in through a name
+    $cell = fn($v) => preg_match('/^[=+\-@\t\r]/', (string)$v) ? "'" . $v : (string)$v;
+
+    if ($type === 'eft' || $type === 'mpesa') {
+        $name = ($type === 'eft' ? 'Bank transfers ' : 'M-Pesa bulk ') . $label . '.csv';
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $name . '"');
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\xEF\xBB\xBF");
+        if ($type === 'eft') {
+            fputcsv($out, ['Beneficiary name', 'Bank', 'Branch', 'Account number', 'Amount', 'Reference', 'Staff no.']);
+            foreach ($lines as $l) {
+                $b = $l['h']['bank'];
+                fputcsv($out, [$cell($b['account_name'] ?: $l['r']['full_name']), $cell($b['bank_name']), $cell($b['branch_name'] ?? ''),
+                               $cell($b['account_no']), number_format($l['amount'], 2, '.', ''), $ref, $cell($l['r']['staff_no'] ?? '')]);
+            }
+        } else {
+            // M-Pesa pays whole shillings
+            fputcsv($out, ['Phone number', 'Amount', 'Name', 'Reference']);
+            foreach ($lines as $l) {
+                fputcsv($out, [$l['h']['phone'], (string)floor($l['amount']), $cell($l['r']['full_name']), $ref]);
+            }
+        }
+        fclose($out);
+        exit();
+    }
+
+    // ── The payment instruction letter ────────────────────────────────
+    $acct  = getBankAccount($pdo, (string)($_GET['account'] ?? ''));
+    if (!$acct) foreach (getBankAccounts($pdo) as $a) { if (($a['account_type'] ?? '') === 'Bank') { $acct = $a; break; } }
+    $total = array_sum(array_column($lines, 'amount'));
+
+    $pdf = new PdfWriter('A4', false);
+    $pdf->title  = 'Salary payment instruction — ' . $label;
+    $pdf->author = $co['name'];
+    $pdf->addPage();
+    $W = $pdf->pageWidth(); $H = $pdf->pageHeight(); $Mg = 48.0; $R = $W - $Mg;
+    $INK = [0.07, 0.09, 0.15]; $MUT = [0.40, 0.44, 0.50]; $LINE = [0.86, 0.88, 0.91];
+
+    $y = 56;
+    if ($co['logo_file'] !== '') { $pdf->image($co['logo_file'], $Mg, $y - 22, 90, 40); $y += 26; }
+    $pdf->text($Mg, $y, $co['name'], 14, 'B', 'L', $INK);
+    $pdf->text($Mg, $y + 14, $pdf->fit($co['contact'], 320, 7.6), 7.6, 'R', 'L', $MUT);
+    $pdf->text($R, $y, date('j F Y'), 9, 'R', 'R', $INK);
+    $y += 50;
+    $pdf->text($Mg, $y, 'The Branch Manager', 9.5, 'B', 'L', $INK);
+    $pdf->text($Mg, $y + 13, $acct ? trim(($acct['bank_name'] ?: $acct['name']) . ($acct['branch'] ? ', ' . $acct['branch'] . ' branch' : '')) : '________________________', 9.5, 'R', 'L', $INK);
+    $y += 44;
+    $pdf->text($Mg, $y, 'RE: SALARY PAYMENT INSTRUCTION — ' . mb_strtoupper($label), 10.5, 'B', 'L', $INK);
+    $pdf->line($Mg, $y + 5, $R, $y + 5, 0.8, $INK);
+    $y += 24;
+    $intro = 'Please debit our account ' . ($acct ? trim(($acct['account_name'] ?: $co['name']) . ', account number ' . ($acct['account_no'] ?: '________')) : 'number ________________')
+           . ' with KSh ' . number_format($total, 2) . ' (' . count($lines) . ' payment' . (count($lines) === 1 ? '' : 's')
+           . ') and credit the accounts below with the amounts shown, quoting the reference "' . $ref . '".';
+    foreach ($pdf->wrap($intro, $R - $Mg, 9.5) as $ln) { $pdf->text($Mg, $y, $ln, 9.5, 'R', 'L', $INK); $y += 14; }
+    $y += 10;
+
+    $cols = [[$Mg, 'BENEFICIARY', 'L'], [$Mg + 170, 'BANK', 'L'], [$Mg + 290, 'BRANCH', 'L'], [$Mg + 380, 'ACCOUNT NO.', 'L'], [$R, 'AMOUNT (KSH)', 'R']];
+    $head = function () use ($pdf, &$y, $cols, $Mg, $R, $INK) {
+        $pdf->rect($Mg - 4, $y - 11, $R - $Mg + 8, 17, [0.94, 0.95, 0.96]);
+        foreach ($cols as [$x, $t, $a]) $pdf->text($x, $y, $t, 6.8, 'B', $a, $INK);
+        $y += 16;
+    };
+    $head();
+    foreach ($lines as $i => $l) {
+        if ($y > $H - 150) { $pdf->addPage(); $y = 60; $head(); }
+        $b = $l['h']['bank'] ?? [];
+        $pdf->text($cols[0][0], $y, $pdf->fit(($b['account_name'] ?? '') ?: $l['r']['full_name'], 160, 8.4), 8.4, 'R', 'L', $INK);
+        $pdf->text($cols[1][0], $y, $pdf->fit((string)($b['bank_name'] ?? ''), 112, 8.4), 8.4, 'R', 'L', $INK);
+        $pdf->text($cols[2][0], $y, $pdf->fit((string)($b['branch_name'] ?? ''), 84, 8.4), 8.4, 'R', 'L', $INK);
+        $pdf->text($cols[3][0], $y, (string)($b['account_no'] ?? ''), 8.4, 'R', 'L', $INK);
+        $pdf->text($R, $y, number_format($l['amount'], 2), 8.4, 'R', 'R', $INK);
+        $pdf->line($Mg, $y + 5, $R, $y + 5, 0.3, $LINE);
+        $y += 16;
+    }
+    if (!$lines) { $pdf->text($Mg, $y, 'No one on this payroll is paid by bank transfer.', 8.6, 'I', 'L', $MUT); $y += 16; }
+    $pdf->rect($Mg - 4, $y - 10, $R - $Mg + 8, 19, [0.94, 0.95, 0.96]);
+    $pdf->text($Mg, $y + 3, 'TOTAL', 8.6, 'B', 'L', $INK);
+    $pdf->text($R, $y + 3, number_format($total, 2), 9.2, 'B', 'R', $INK);
+    $y += 40;
+    if ($y > $H - 130) { $pdf->addPage(); $y = 80; }
+    $pdf->text($Mg, $y, 'Yours faithfully,', 9.5, 'R', 'L', $INK);
+    $y += 54;
+    $half = ($R - $Mg - 40) / 2;
+    foreach (['Authorised signatory', 'Authorised signatory'] as $k => $who) {
+        $sx = $Mg + $k * ($half + 40);
+        $pdf->line($sx, $y, $sx + $half, $y, 0.6, $INK);
+        $pdf->text($sx, $y + 11, mb_strtoupper($who) . ' · NAME & SIGNATURE', 6.6, 'B', 'L', $MUT);
+    }
+    $pdf->text($Mg, $H - 30, 'Generated ' . date('d/m/Y H:i') . ' from the ' . $label . ' payroll' . ($period['status'] === 'Finalised' ? '' : ' (not yet approved)'), 6.4, 'R', 'L', $MUT);
+    $pdf->download('Salary payment instruction ' . $label . '.pdf');
+    exit();
+}
 
 /* ═══════════════════════════════════════════════════════════════════════
    THE SUMMARY (PDF)
@@ -182,6 +301,7 @@ try {
     }
 } catch (PDOException $ex) {}
 
+$payHow = employeePayDetails($pdo, array_column($rows, 'employee_id'));
 $text = fn(string $k) => fn(array $r) => (string)($r[$k] ?? '');
 $num  = fn(string $k) => fn(array $r) => round((float)($r[$k] ?? 0), 2);
 
@@ -191,13 +311,17 @@ $sheets = [
         ['Employee', 26, 'text', $text('full_name')],
         ['KRA PIN', 13, 'text', $text('kra_pin')],
         ['Basic salary', 12, 'money', $num('basic_salary'), true],
+        ['Part month', 11, 'money', fn($r) => -$f($r, 'prorata_deduction'), true],
         ['Unpaid leave', 11, 'money', fn($r) => -$f($r, 'unpaid_leave_deduction'), true],
         ['House allow.', 11, 'money', $num('house_allowance'), true],
         ['Transport', 11, 'money', $num('transport_allowance'), true],
         ['Medical', 10, 'money', $num('medical_allowance'), true],
         ['Other allow.', 10, 'money', $num('other_allowances'), true],
         ['Commission', 11, 'money', $num('commission'), true],
+        ['Overtime & other', 11, 'money', $num('extra_earnings'), true],
         ['Gross pay', 12, 'money', $num('gross_pay'), true],
+        ['Tax-free pay', 11, 'money', $num('nontax_earnings'), true],
+        ['Benefits in kind', 11, 'money', $num('benefits_in_kind'), true],
         ['NSSF', 10, 'money', $num('nssf_employee'), true],
         ['SHIF', 10, 'money', $num('shif'), true],
         ['Housing levy', 11, 'money', $num('housing_levy'), true],
@@ -207,10 +331,13 @@ $sheets = [
         ['Loan', 10, 'money', $num('loan_deduction'), true],
         ['Advance', 10, 'money', $num('advance_deduction'), true],
         ['Other ded.', 10, 'money', $num('other_deductions'), true],
+        ['Pension', 10, 'money', $num('pension_employee'), true],
+        ['SACCO & other', 11, 'money', $num('item_deductions'), true],
         ['Total ded.', 12, 'money', $num('total_deductions'), true],
         ['Net pay', 12, 'money', $num('net_pay'), true],
         ['NSSF (employer)', 11, 'money', $num('nssf_employer'), true],
         ['AHL (employer)', 11, 'money', $num('housing_levy_employer'), true],
+        ['Pension etc. (employer)', 12, 'money', $num('pension_employer'), true],
         ['NITA', 8, 'money', fn($r) => (float)$r['nita_employer'] > 0 ? (float)$r['nita_employer'] : ((float)$r['gross_pay'] > 0 ? NITA_LEVY : 0.0), true],
         ['Cost to company', 13, 'money', fn($r) => (float)$r['employer_cost'] > 0 ? (float)$r['employer_cost']
             : (float)$r['gross_pay'] + (float)$r['nssf_employer'] + (float)$r['housing_levy_employer'], true],
@@ -223,9 +350,10 @@ $sheets = [
         ['Branch', 16, 'text', fn($r) => (string)($bank[$r['employee_id']]['branch_name'] ?? '')],
         ['Account name', 24, 'text', fn($r) => (string)($bank[$r['employee_id']]['account_name'] ?? '')],
         ['Account no.', 18, 'text', fn($r) => (string)($bank[$r['employee_id']]['account_no'] ?? '')],
-        ['Phone (M-Pesa)', 15, 'text', $text('phone')],
+        ['Paid by', 13, 'text', fn($r) => (string)($payHow[$r['employee_id']]['method'] ?? '') ?: 'Not set'],
+        ['Phone (M-Pesa)', 15, 'text', fn($r) => ($payHow[$r['employee_id']]['phone'] ?? '') !== '' ? '+' . $payHow[$r['employee_id']]['phone'] : (string)($r['phone'] ?? '')],
         ['Net pay', 14, 'money', $num('net_pay'), true],
-        ['Note', 22, 'text', fn($r) => isset($bank[$r['employee_id']]) ? '' : 'No bank details — pay by M-Pesa or cheque'],
+        ['Note', 22, 'text', fn($r) => ($payHow[$r['employee_id']]['ready'] ?? false) ? '' : 'No payment details on file'],
     ]],
 
     'paye' => ['PAYE schedule (P10)', 'Employer PIN ' . (($nums['kra_pin'] ?? '') ?: '—') . ' · enter on the iTax P10 employee details sheet.', $rows, [
@@ -233,14 +361,14 @@ $sheets = [
         ['Employee name', 26, 'text', $text('full_name')],
         ['Residential status', 12, 'text', fn() => 'Resident'],
         ['Type of employee', 15, 'text', fn() => 'Primary Employee'],
-        ['Basic salary', 12, 'money', fn($r) => $f($r, 'basic_salary') - $f($r, 'unpaid_leave_deduction'), true],
+        ['Basic salary', 12, 'money', fn($r) => $f($r, 'basic_salary') - $f($r, 'unpaid_leave_deduction') - $f($r, 'prorata_deduction'), true],
         ['Housing allowance', 12, 'money', $num('house_allowance'), true],
         ['Transport allowance', 12, 'money', $num('transport_allowance'), true],
-        ['Other allowance', 12, 'money', fn($r) => $f($r, 'medical_allowance') + $f($r, 'other_allowances') + $f($r, 'commission'), true],
+        ['Other allowance', 12, 'money', fn($r) => $f($r, 'medical_allowance') + $f($r, 'other_allowances') + $f($r, 'commission') + $f($r, 'extra_earnings'), true],
         ['Total cash pay', 12, 'money', $num('gross_pay'), true],
-        ['Non-cash benefits', 11, 'money', fn() => 0.0, true],
-        ['Total gross pay', 12, 'money', $num('gross_pay'), true],
-        ['Pension / NSSF', 11, 'money', $num('nssf_employee'), true],
+        ['Non-cash benefits', 11, 'money', $num('benefits_in_kind'), true],
+        ['Total gross pay', 12, 'money', fn($r) => $f($r, 'gross_pay') + $f($r, 'benefits_in_kind'), true],
+        ['Pension / NSSF', 11, 'money', fn($r) => $f($r, 'pension_relief') > 0 ? $f($r, 'pension_relief') : $f($r, 'nssf_employee'), true],
         ['Housing levy', 11, 'money', $num('housing_levy'), true],
         ['SHIF', 10, 'money', $num('shif'), true],
         ['Mortgage interest', 11, 'money', $num('mortgage_deduction'), true],

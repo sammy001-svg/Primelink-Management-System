@@ -8,6 +8,14 @@
 $ivMonth = preg_match('/^\d{4}-\d{2}$/', (string)($_GET['month'] ?? '')) ? (string)$_GET['month'] : date('Y-m');
 [$ivY, $ivM] = array_map('intval', explode('-', $ivMonth));
 $variations = monthVariations($pdo, $ivY, $ivM);
+// Hours, days and percentages are worked out on current basic pay, as the pay run will
+foreach ($variations as &$v) {
+    if ($v['calc'] !== 'fixed') {
+        $v['amount'] = payItemAmount($pdo, $v, $v['quantity'] !== null ? (float)$v['quantity'] : null, $v['rate'] !== null ? (float)$v['rate'] : null,
+                                     (float)$v['amount'], (float)$v['salary'], (float)$v['salary']);
+    }
+}
+unset($v);
 $recurring  = employeeRecurringItems($pdo);
 $catalogue  = payItems($pdo);
 $rates      = payrollRateBases($pdo);

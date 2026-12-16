@@ -284,7 +284,7 @@ include __DIR__ . '/includes/sidebar.php';
                 <td>
                     <span class="font-black text-slate-900 dark:text-white text-sm tracking-tight"><?php echo htmlspecialchars($je['reference']); ?></span>
                     <?php if (!empty($je['is_system'])): ?>
-                    <span class="badge badge-blue ml-1" title="Posted automatically from a tenant <?php echo $je['source_type'] === 'invoice' ? 'invoice' : 'receipt'; ?>">Auto</span>
+                    <span class="badge badge-blue ml-1" title="Posted automatically from <?php echo htmlspecialchars(glSourceLabel($je['source_type'] ?? null)); ?>"><?php echo in_array($je['source_type'] ?? '', ['payroll', 'salarypay', 'statremit', 'loandisb', 'loanwo', 'loanrepay'], true) ? 'Payroll' : 'Auto'; ?></span>
                     <?php endif; ?>
                 </td>
                 <td class="max-w-sm">

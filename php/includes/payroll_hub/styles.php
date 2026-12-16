@@ -132,9 +132,12 @@ html.dark .ph-reg .ded { color:#fbbf24; } html.dark .ph-reg .tax { color:#f87171
 .ph-pay i { width:7px; height:7px; border-radius:50%; background:currentColor; }
 .ph-progress { height:8px; border-radius:8px; background:var(--surface-hover); overflow:hidden; }
 .ph-progress i { display:block; height:100%; background:linear-gradient(90deg, #16a34a, #4ade80); border-radius:8px; }
-.ph-navgroup { display:flex; align-items:center; gap:4px; }
+.ph-navgroup { display:flex; align-items:center; gap:4px; flex-shrink:0; }
+.ph-navgroup + .ph-navgroup { margin-left:10px; }
+@media (min-width: 1024px) { .ph-tabs { flex-wrap:wrap; row-gap:4px; overflow-x:visible; } }
 .ph-navlabel { font-size:9.5px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:var(--text-subtle); padding:0 6px 0 8px; white-space:nowrap; }
 .ph-navsep { width:1px; align-self:stretch; background:var(--border); margin:4px 6px; flex-shrink:0; }
+@media (max-width: 640px) { .ph-card-h { flex-wrap:wrap; } .ph-card-h > * { min-width:0; } }
 .ph-picklist { max-height:46vh; overflow:auto; border:1px solid var(--border); border-radius:11px; }
 .ph-picklist label { display:flex; align-items:center; gap:10px; padding:8px 12px; border-bottom:1px solid var(--border); font-size:12.5px; cursor:pointer; }
 .ph-picklist label:last-child { border-bottom:0; }

@@ -32,12 +32,12 @@ $tabGroups = [
     'Pay run' => [
         'overview'    => ['Overview',          'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z'],
         'payments'    => ['Payments',          'M2 7h20v12H2zM2 11h20M6 15h4'],
-        'statutory'   => ['Statutory & returns','M9 12l2 2 4-4M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z'],
+        'statutory'   => ['Statutory',         'M9 12l2 2 4-4M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z'],
         'reports'     => ['Reports',           'M3 3v18h18M7 15l4-4 3 3 5-6'],
     ],
     'People & pay' => [
         'employees'   => ['Employees',         'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75'],
-        'items'       => ['Earnings & deductions', 'M12 5v14M5 12h14'],
+        'items'       => ['Pay items',         'M12 5v14M5 12h14'],
         'loans'       => ['Loans',             'M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6'],
         'advances'    => ['Advances',          'M13 2 3 14h9l-1 8 10-12h-9l1-8z'],
         'commissions' => ['Commissions',       'M19 5 5 19M6.5 6.5h.01M17.5 17.5h.01'],
@@ -132,7 +132,7 @@ include __DIR__ . '/includes/sidebar.php';
                 <div class="ph-sub">
                     <?php if ($latest): ?>
                     <?php echo (int)$latestTotals['employees']; ?> employees ·
-                    <span style="color:<?php echo $latest['status'] === 'Finalised' ? '#86efac' : '#fcd34d'; ?>"><?php echo $e($latest['status']); ?></span>
+                    <span style="color:<?php echo $latest['status'] === 'Finalised' ? '#86efac' : '#fcd34d'; ?>"><?php echo $e(['Draft' => 'Not generated', 'Processing' => 'Being prepared', 'Submitted' => 'Awaiting approval', 'Finalised' => 'Approved'][$latest['status']] ?? $latest['status']); ?></span>
                     · KRA, NSSF, SHA, AHL and NITA rules in force for the month
                     <?php else: ?>
                     Pay, statutory deductions, loans, advances, commissions, leave and performance in one place
@@ -181,8 +181,7 @@ include __DIR__ . '/includes/sidebar.php';
 
     <!-- ── Tabs ───────────────────────────────────────────────────────── -->
     <nav class="ph-tabs" aria-label="Payroll sections">
-        <?php $gi = 0; foreach ($tabGroups as $group => $list): ?>
-        <?php if ($gi++): ?><span class="ph-navsep" aria-hidden="true"></span><?php endif; ?>
+        <?php foreach ($tabGroups as $group => $list): ?>
         <span class="ph-navgroup" role="group" aria-label="<?php echo $e($group); ?>">
             <span class="ph-navlabel"><?php echo $e($group); ?></span>
             <?php foreach ($list as $key => [$label, $icon]): ?>
@@ -202,4 +201,7 @@ include __DIR__ . '/includes/sidebar.php';
 
 <?php include __DIR__ . '/includes/payroll_hub/modals.php'; ?>
 <?php if ($canCreate) include __DIR__ . '/includes/payroll_hub/item_modals.php'; ?>
+<?php if ($canCreate && !empty($_GET['final_for'])): ?>
+<script>document.addEventListener('DOMContentLoaded', function () { openFinalDues(<?php echo json_encode((string)$_GET['final_for'], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>); });</script>
+<?php endif; ?>
 <?php include __DIR__ . '/includes/footer.php'; ?>

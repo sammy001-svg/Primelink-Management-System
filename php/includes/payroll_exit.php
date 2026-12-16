@@ -29,9 +29,11 @@ const FINAL_EXIT_REASONS = [
 function finalDues(PDO $pdo, string $id): ?array {
     $st = $pdo->prepare("
         SELECT f.*, e.full_name, e.staff_no, e.salary, e.hire_date, e.department, e.role AS role_title,
-               e.id_number, e.status AS employee_status, e.phone, e.email
+               e.id_number, e.status AS employee_status, e.phone, e.email, e.employment_status, e.work_location,
+               tp.kra_pin, tp.nssf_number
         FROM payroll_final_dues f
         JOIN employees e ON e.id = f.employee_id
+        LEFT JOIN employee_tax_profile tp ON tp.employee_id = f.employee_id
         WHERE f.id = ?
     ");
     $st->execute([$id]);

@@ -2,6 +2,9 @@
 /** Payroll hub — Overview tab. Expects the variables payroll.php sets up. */
 
 $attention = [];
+if ($awaitingApproval)   $attention[] = [$awaitingApproval . ' payroll' . ($awaitingApproval > 1 ? 's' : '') . ' awaiting approval', 'payroll.php?tab=overview', 'blue'];
+if ($unpaidRuns)         $attention[] = [$unpaidRuns . ' approved payroll' . ($unpaidRuns > 1 ? 's' : '') . ' with net pay still to pay', 'payroll.php?tab=payments', 'red'];
+if ($draftExits)         $attention[] = [$draftExits . ' final dues settlement' . ($draftExits > 1 ? 's' : '') . ' in draft', 'payroll.php?tab=exits', 'orange'];
 if ($pendingAdvances)    $attention[] = [$pendingAdvances . ' salary advance' . ($pendingAdvances > 1 ? 's' : '') . ' awaiting approval', 'payroll.php?tab=advances', 'orange'];
 if ($pendingLoans)       $attention[] = [$pendingLoans . ' loan' . ($pendingLoans > 1 ? 's' : '') . ' awaiting approval', 'payroll.php?tab=loans', 'orange'];
 if ($pendingCommissions) $attention[] = [$pendingCommissions . ' commission' . ($pendingCommissions > 1 ? 's' : '') . ' to approve before the next payroll', 'payroll.php?tab=commissions', 'orange'];
@@ -38,11 +41,13 @@ foreach ($periods as $p) if ((int)$p['period_year'] === $curYear && (int)$p['per
         <div class="overflow-x-auto">
             <table class="ph-table">
                 <thead>
-                    <tr><th>Month</th><th>Status</th><th class="num">Staff</th><th class="num">Gross</th><th class="num">PAYE</th><th class="num">Net pay</th><th>Remitted</th><th></th></tr>
+                    <tr><th>Month</th><th>Status</th><th class="num">Staff</th><th class="num">Gross</th><th class="num">PAYE</th><th class="num">Net pay</th><th>Staff paid</th><th>Remitted</th><th></th></tr>
                 </thead>
                 <tbody>
                     <?php foreach ($periods as $p):
-                        $chip = match ($p['status']) { 'Finalised' => 'chip-green', 'Processing' => 'chip-orange', default => 'chip-slate' };
+                        $chip = match ($p['status']) { 'Finalised' => 'chip-green', 'Processing' => 'chip-orange', 'Submitted' => 'chip-blue', default => 'chip-slate' };
+                        $word = ['Draft' => 'Not generated', 'Processing' => 'Being prepared', 'Submitted' => 'Awaiting approval', 'Finalised' => 'Approved'][$p['status']] ?? $p['status'];
+                        $ps   = $p['status'] === 'Finalised' && (int)$p['entry_count'] > 0 ? periodPaymentSummary($pdo, $p['id']) : null;
                         $done = 0; $owed = 0;
                         if ((int)$p['entry_count'] > 0) {
                             foreach (statutoryPosition($pdo, $p) as $s) {
@@ -54,11 +59,17 @@ foreach ($periods as $p) if ((int)$p['period_year'] === $curYear && (int)$p['per
                     ?>
                     <tr>
                         <td><b><?php echo $e(periodLabel((int)$p['period_year'], (int)$p['period_month'])); ?></b></td>
-                        <td><span class="ph-chip <?php echo $chip; ?>"><?php echo $e($p['status']); ?></span></td>
+                        <td><span class="ph-chip <?php echo $chip; ?>"><?php echo $e($word); ?></span></td>
                         <td class="num"><?php echo (int)$p['entry_count']; ?></td>
                         <td class="num"><?php echo number_format((float)$p['total_gross'], 0); ?></td>
                         <td class="num"><?php echo number_format((float)$p['total_paye'], 0); ?></td>
                         <td class="num" style="font-weight:700;color:var(--positive)"><?php echo number_format((float)$p['total_net'], 0); ?></td>
+                        <td>
+                            <?php if (!$ps): ?><span style="color:var(--text-subtle);font-size:11px">—</span>
+                            <?php else: ?>
+                            <span class="ph-chip <?php echo ['Paid' => 'chip-green', 'Part paid' => 'chip-orange', 'Unpaid' => 'chip-red'][$ps['status']] ?? 'chip-slate'; ?>"><?php echo $e($ps['status']); ?></span>
+                            <?php endif; ?>
+                        </td>
                         <td>
                             <?php if ($owed): ?>
                             <div class="flex items-center gap-2">

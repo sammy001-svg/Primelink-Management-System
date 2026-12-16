@@ -14,8 +14,8 @@
 require_once __DIR__ . '/includes/auth.php';
 requireRole(['admin', 'staff']);
 require_once __DIR__ . '/includes/settings.php';
-require_once __DIR__ . '/includes/payroll_calc.php';
-ensurePayrollTables($pdo);
+require_once __DIR__ . '/includes/payroll_extras.php';
+ensurePayrollExtras($pdo);
 
 $year  = (int)($_GET['year'] ?? date('Y'));
 $empId = trim((string)($_GET['employee_id'] ?? ''));
@@ -48,14 +48,16 @@ $rowsQ = $pdo->prepare("
 function p9Columns(?array $r): array {
     if (!$r) return array_fill_keys(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N'], null);
     $g   = (float)$r['gross_pay'];
+    $bik = (float)($r['benefits_in_kind'] ?? 0);
     $all = (float)($r['allowable_deductions'] ?? 0);
-    if ($all <= 0) $all = max(0.0, $g - (float)$r['taxable_pay']);
+    if ($all <= 0) $all = max(0.0, $g + $bik - (float)$r['taxable_pay']);
+    $ret = (float)($r['pension_relief'] ?? 0);
     return [
         'A' => $g,                                       // basic salary and cash pay
-        'B' => 0.0,                                      // non-cash benefits
+        'B' => $bik,                                     // non-cash benefits
         'C' => 0.0,                                      // value of quarters
-        'D' => $g,                                       // total gross pay
-        'E' => (float)$r['nssf_employee'],               // retirement contribution (NSSF)
+        'D' => $g + $bik,                                // total gross pay
+        'E' => $ret > 0 ? $ret : (float)$r['nssf_employee'], // retirement contribution: NSSF and pension, as allowed
         'F' => (float)$r['housing_levy'],                // affordable housing levy
         'G' => (float)$r['shif'],                        // SHIF
         'H' => (float)($r['mortgage_deduction'] ?? 0),   // owner-occupied interest
