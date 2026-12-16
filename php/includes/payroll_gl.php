@@ -96,12 +96,16 @@ function payrollGlPosting(PDO $pdo, string $type, string $id): ?array {
    WHAT EACH DOCUMENT POSTS
    ═══════════════════════════════════════════════════════════════════════ */
 
-/** The payroll journal for a period, or null when it should not be in the ledger. */
-function payrollGlPeriodPlan(PDO $pdo, string $periodId): ?array {
+/**
+ * The payroll journal for a period, or null when it should not be in the
+ * ledger. With $preview, the journal it would post whatever its status.
+ */
+function payrollGlPeriodPlan(PDO $pdo, string $periodId, bool $preview = false): ?array {
     $st = $pdo->prepare("SELECT * FROM payroll_periods WHERE id = ?");
     $st->execute([$periodId]);
     $p = $st->fetch();
-    if (!$p || $p['status'] !== 'Finalised' || (int)($p['gl_post'] ?? 0) !== 1) return null;
+    if (!$p) return null;
+    if (!$preview && ($p['status'] !== 'Finalised' || (int)($p['gl_post'] ?? 0) !== 1)) return null;
 
     $t = periodTotals($pdo, $periodId);
     if ($t['employees'] === 0) return null;

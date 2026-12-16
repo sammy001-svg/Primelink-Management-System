@@ -117,6 +117,15 @@ $back = 'payroll.php?tab=' . $tab;
             <div id="ln_preview" class="rounded-lg p-3 text-[12.5px]" style="background:var(--surface-sunk);color:var(--text-muted)">Enter an amount to see the repayment.</div>
             <?php if ($canEdit): ?>
             <label class="flex items-center gap-2 text-[12.5px] ln-adv-only" style="color:var(--text)"><input type="checkbox" name="approve_now" value="1" checked> Approve now</label>
+            <label class="flex items-center gap-2 text-[12.5px]" style="color:var(--text)"><input type="checkbox" name="disburse_now" value="1" id="ln_disb" onchange="document.getElementById('ln_disb_box').style.display = this.checked ? '' : 'none'"> Paid out to the employee now</label>
+            <div id="ln_disb_box" class="space-y-3 rounded-lg p-3" style="display:none;background:var(--surface-sunk)">
+                <div class="grid grid-cols-3 gap-3">
+                    <div><label class="ph-label">Paid by</label><select name="disburse_method" class="field-input"><?php foreach (SALARY_PAY_METHODS as $m): ?><option><?php echo $e($m); ?></option><?php endforeach; ?></select></div>
+                    <div><label class="ph-label">Date</label><input type="date" name="disbursed_on" value="<?php echo date('Y-m-d'); ?>" class="field-input"></div>
+                    <div><label class="ph-label">Reference</label><input name="disburse_ref" class="field-input" maxlength="100"></div>
+                </div>
+                <?php echo renderBankAccountSelect($pdo, ['name' => 'disburse_account_id', 'id' => 'ln_disb_acct', 'label' => 'Paid from', 'label_class' => 'ph-label', 'class' => 'field-input', 'required' => false]); ?>
+            </div>
             <?php endif; ?>
             <div class="flex gap-2 justify-end">
                 <button type="button" class="btn-ghost" onclick="closeModal('loanModal')">Cancel</button>
@@ -143,6 +152,7 @@ $back = 'payroll.php?tab=' . $tab;
                 <div><label class="ph-label">Paid by</label><select name="method" class="field-input"><option>Cash</option><option>M-Pesa</option><option>Bank</option></select></div>
                 <div><label class="ph-label">Note</label><input name="note" class="field-input" placeholder="Receipt / reference"></div>
             </div>
+            <?php echo renderBankAccountSelect($pdo, ['id' => 'rp_account', 'label' => 'Received into', 'label_class' => 'ph-label', 'class' => 'field-input', 'required' => false]); ?>
             <div class="flex gap-2 justify-end">
                 <button type="button" class="btn-ghost" onclick="closeModal('repayModal')">Cancel</button>
                 <button class="btn-primary">Record repayment</button>
@@ -166,6 +176,10 @@ $back = 'payroll.php?tab=' . $tab;
                 <div><label class="ph-label">Date paid</label><input type="date" name="paid_on" value="<?php echo date('Y-m-d'); ?>" class="field-input" required></div>
             </div>
             <div><label class="ph-label">Payment reference</label><input name="reference" class="field-input" placeholder="e.g. PRN 2026120912345" required></div>
+            <div class="ph-grid2">
+                <div><?php echo renderBankAccountSelect($pdo, ['id' => 'rm_account', 'label' => 'Paid from', 'label_class' => 'ph-label', 'class' => 'field-input', 'required' => false]); ?></div>
+                <div><label class="ph-label">Paid by</label><select name="method" class="field-input"><?php foreach (SALARY_PAY_METHODS as $m): ?><option><?php echo $e($m); ?></option><?php endforeach; ?></select></div>
+            </div>
             <div class="flex gap-2 justify-end">
                 <button type="button" class="btn-ghost" onclick="closeModal('remitModal')">Cancel</button>
                 <button class="btn-primary">Save</button>
@@ -192,6 +206,87 @@ $back = 'payroll.php?tab=' . $tab;
             <div class="flex gap-2 justify-end">
                 <button type="button" class="btn-ghost" onclick="closeModal('appraisalModal')">Cancel</button>
                 <button class="btn-primary">Open review</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+
+<!-- Pay out a loan or advance -->
+<div id="disburseModal" class="modal-overlay hidden">
+    <div class="modal-card" style="max-width:460px">
+        <h3>Record the payout</h3>
+        <p id="ds_sub">When and how the money was paid to the employee. It is posted to staff loans and leaves the account chosen.</p>
+        <form method="POST" action="actions/payroll_actions.php" class="space-y-4">
+            <input type="hidden" name="action" value="disburse_loan">
+            <input type="hidden" name="loan_id" id="ds_id">
+            <input type="hidden" name="_redirect" value="<?php echo $e($back); ?>">
+            <div class="ph-grid2">
+                <div><label class="ph-label">Paid by</label><select name="disburse_method" class="field-input"><?php foreach (SALARY_PAY_METHODS as $m): ?><option><?php echo $e($m); ?></option><?php endforeach; ?></select></div>
+                <div><label class="ph-label">Date</label><input type="date" name="disbursed_on" value="<?php echo date('Y-m-d'); ?>" class="field-input" required></div>
+            </div>
+            <?php echo renderBankAccountSelect($pdo, ['name' => 'disburse_account_id', 'id' => 'ds_account', 'label' => 'Paid from', 'label_class' => 'ph-label', 'class' => 'field-input', 'required' => false]); ?>
+            <div><label class="ph-label">Reference</label><input name="disburse_ref" class="field-input" maxlength="100" placeholder="Cheque, M-Pesa or transfer reference"></div>
+            <div class="flex gap-2 justify-end">
+                <button type="button" class="btn-ghost" onclick="closeModal('disburseModal')">Cancel</button>
+                <button class="btn-primary">Record payout</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<?php
+$fdLeave = [];
+foreach ($employees as $emp) $fdLeave[$emp['id']] = finalDuesLeaveDays($pdo, (string)$emp['id'], $curYear);
+$fdMonths = '';
+for ($i = -1; $i <= 3; $i++) {
+    $t = strtotime(date('Y-m-01') . " {$i} months");
+    $fdMonths .= '<option value="' . date('Y-m', $t) . '"' . ($i === 0 ? ' selected' : '') . '>' . date('F Y', $t) . '</option>';
+}
+?>
+<!-- Final dues -->
+<div id="finalDuesModal" class="modal-overlay hidden">
+    <div class="modal-card" style="max-width:620px">
+        <h3>Start final dues</h3>
+        <p>Saved as a draft to check before approving. Salary to the last day is worked out by the payroll; these are the extras.</p>
+        <form method="POST" action="actions/payroll_actions.php" class="space-y-4">
+            <input type="hidden" name="action" value="save_final_dues">
+            <input type="hidden" name="_redirect" value="payroll.php?tab=exits">
+            <div class="ph-grid2">
+                <div>
+                    <label class="ph-label">Employee</label>
+                    <select name="employee_id" id="fd_emp" class="field-input" required onchange="fdPrefill()">
+                        <option value="">Choose…</option>
+                        <?php foreach ($employees as $emp): ?>
+                        <option value="<?php echo $e($emp['id']); ?>" data-leave="<?php echo $e($fdLeave[$emp['id']] ?? 0); ?>" data-salary="<?php echo (float)$emp['salary']; ?>"><?php echo $e($emp['full_name'] . ($emp['staff_no'] ? ' · ' . $emp['staff_no'] : '')); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div>
+                    <label class="ph-label">Reason for leaving</label>
+                    <select name="exit_reason" id="fd_reason" class="field-input" onchange="fdPrefill()"><?php foreach (FINAL_EXIT_REASONS as $r): ?><option><?php echo $e($r); ?></option><?php endforeach; ?></select>
+                </div>
+            </div>
+            <div class="ph-grid2">
+                <div><label class="ph-label">Last day of work</label><input type="date" name="exit_date" class="field-input" value="<?php echo date('Y-m-d'); ?>" required></div>
+                <div><label class="ph-label">Pay with payroll for</label><select name="pay_month" class="field-input"><?php echo $fdMonths; ?></select></div>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div><label class="ph-label">Leave days due</label><input type="number" step="0.5" min="0" name="leave_days" id="fd_leave" class="field-input" value="0"></div>
+                <div><label class="ph-label">Notice in lieu (days)</label><input type="number" step="0.5" min="0" name="notice_days" class="field-input" value="0"></div>
+                <div><label class="ph-label">Severance days / year</label><input type="number" step="0.5" min="0" name="severance_days" id="fd_sev" class="field-input" value="0"></div>
+                <div><label class="ph-label">Gratuity days / year</label><input type="number" step="0.5" min="0" name="gratuity_days" class="field-input" value="0"></div>
+            </div>
+            <div class="ph-grid2">
+                <div><label class="ph-label">Other dues (KSh)</label><input type="number" step="0.01" min="0" name="other_earnings" class="field-input" value="0"><input name="other_earnings_note" class="field-input mt-2" maxlength="255" placeholder="What for, e.g. December bonus"></div>
+                <div><label class="ph-label">Other recoveries (KSh)</label><input type="number" step="0.01" min="0" name="other_deductions" class="field-input" value="0"><input name="other_deductions_note" class="field-input mt-2" maxlength="255" placeholder="e.g. Laptop not returned"></div>
+            </div>
+            <label class="flex items-center gap-2 text-[12.5px]" style="color:var(--text)"><input type="checkbox" name="recover_loans" value="1" checked> Recover loans and advances still owing from the dues</label>
+            <div><label class="ph-label">Notes</label><textarea name="notes" rows="2" class="field-input" placeholder="Anything the approver should know"></textarea></div>
+            <div id="fd_hint" class="rounded-lg p-3 text-[12px]" style="background:var(--surface-sunk);color:var(--text-muted)">Leave days come from the employee's annual leave balance; redundancy fills in the legal minimum of 15 days' pay per completed year.</div>
+            <div class="flex gap-2 justify-end">
+                <button type="button" class="btn-ghost" onclick="closeModal('finalDuesModal')">Cancel</button>
+                <button class="btn-primary">Save draft</button>
             </div>
         </form>
     </div>
@@ -255,6 +350,27 @@ function openRemit(r) {
     document.getElementById('rm_title').textContent = r.label + ' — mark as paid';
     document.getElementById('rm_back').value = 'payroll.php?tab=statutory&period_id=' + encodeURIComponent(r.period);
     openModal('remitModal');
+}
+
+function openDisburse(l) {
+    document.getElementById('ds_id').value = l.id;
+    document.getElementById('ds_sub').textContent = (l.ref || '') + ' · ' + l.name + ' · ' + money(l.principal) + ' — when and how it was paid. It is posted to staff loans and leaves the account chosen.';
+    openModal('disburseModal');
+}
+
+function openFinalDues(empId) {
+    if (empId) document.getElementById('fd_emp').value = empId;
+    fdPrefill();
+    openModal('finalDuesModal');
+}
+function fdPrefill() {
+    var sel = document.getElementById('fd_emp'), opt = sel.options[sel.selectedIndex];
+    if (opt && opt.value) document.getElementById('fd_leave').value = opt.getAttribute('data-leave') || 0;
+    var sev = document.getElementById('fd_sev');
+    if (document.getElementById('fd_reason').value === 'Redundancy') { if (!(parseFloat(sev.value) > 0)) sev.value = 15; }
+    else if (parseFloat(sev.value) === 15) sev.value = 0;
+    var salary = opt ? parseFloat(opt.getAttribute('data-salary')) || 0 : 0;
+    if (salary) document.getElementById('fd_hint').innerHTML = 'Daily rate <b style="color:var(--text)">' + money(salary / <?php echo json_encode(payrollRateBases($pdo)['days']); ?>) + '</b> (basic ÷ <?php echo json_encode(payrollRateBases($pdo)['days']); ?>). Leave days come from the annual leave balance; redundancy fills in 15 days per completed year.';
 }
 
 function openAppraisal(empId) {

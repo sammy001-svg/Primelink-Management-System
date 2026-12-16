@@ -2,14 +2,23 @@
 /**
  * Payroll & People — Primelink Management System
  *
- * One place for everything that moves staff pay:
- *   overview      the month at a glance, payroll periods, statutory calendar
+ * One place for everything that moves staff pay.
+ *
+ * Pay run
+ *   overview      the month at a glance, payroll runs, statutory calendar
+ *   payments      net pay paid and owed, payment batches
+ *   statutory     PAYE, NSSF, SHIF, Housing Levy, NITA, HELB: amounts,
+ *                 due dates, returns to download and what has been paid
+ *   reports       department cost, month-on-month changes, annual summary, journal
+ * People & pay
+ *   employees     who is paid what and how, and what is missing
+ *   items         earnings and deductions: the catalogue, recurring items,
+ *                 one-off items for a month
  *   loans         staff loans and their repayment
  *   advances      salary advances: request, approve, recover
  *   commissions   commissions and bonuses paid through payroll
  *   leave         who is away, paid or unpaid, and leave balances
- *   statutory     PAYE, NSSF, SHIF, Housing Levy, NITA, HELB: amounts,
- *                 due dates, returns to download and what has been paid
+ *   exits         final dues for leavers
  *   performance   appraisals against weighted KPIs
  */
 
@@ -19,20 +28,31 @@ require_once __DIR__ . '/includes/settings.php';
 require_once __DIR__ . '/includes/payroll_extras.php';
 ensurePayrollExtras($pdo);
 
-$tabs = [
-    'overview'    => ['Overview',          'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z'],
-    'loans'       => ['Staff loans',       'M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6'],
-    'advances'    => ['Salary advances',   'M13 2 3 14h9l-1 8 10-12h-9l1-8z'],
-    'commissions' => ['Commissions',       'M19 5 5 19M6.5 6.5h.01M17.5 17.5h.01'],
-    'leave'       => ['Leave & pay',       'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'],
-    'statutory'   => ['Statutory & returns','M9 12l2 2 4-4M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z'],
-    'performance' => ['Performance',       'M3 3v18h18M7 15l4-4 3 3 5-6'],
+$tabGroups = [
+    'Pay run' => [
+        'overview'    => ['Overview',          'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z'],
+        'payments'    => ['Payments',          'M2 7h20v12H2zM2 11h20M6 15h4'],
+        'statutory'   => ['Statutory & returns','M9 12l2 2 4-4M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z'],
+        'reports'     => ['Reports',           'M3 3v18h18M7 15l4-4 3 3 5-6'],
+    ],
+    'People & pay' => [
+        'employees'   => ['Employees',         'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75'],
+        'items'       => ['Earnings & deductions', 'M12 5v14M5 12h14'],
+        'loans'       => ['Loans',             'M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6'],
+        'advances'    => ['Advances',          'M13 2 3 14h9l-1 8 10-12h-9l1-8z'],
+        'commissions' => ['Commissions',       'M19 5 5 19M6.5 6.5h.01M17.5 17.5h.01'],
+        'leave'       => ['Leave',             'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'],
+        'exits'       => ['Final dues',        'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9'],
+        'performance' => ['Performance',       'M22 12h-4l-3 9L9 3l-3 9H2'],
+    ],
 ];
+$tabs = array_merge(...array_values($tabGroups));
 $tab = $_GET['tab'] ?? 'overview';
 if (!isset($tabs[$tab])) $tab = 'overview';
 
-$canEdit   = payrollCan($pdo, 'edit');
-$canCreate = payrollCan($pdo, 'create');
+$canEdit    = payrollCan($pdo, 'edit');
+$canCreate  = payrollCan($pdo, 'create');
+$canApprove = payrollCan($pdo, 'approve');
 $msg       = (string)($_GET['success'] ?? '');
 $err       = (string)($_GET['error']   ?? '');
 $curYear   = (int)date('Y');
@@ -69,6 +89,13 @@ $pendingAdvances    = $count("SELECT COUNT(*) FROM staff_loans WHERE kind = 'adv
 $pendingLoans       = $count("SELECT COUNT(*) FROM staff_loans WHERE kind = 'loan' AND status = 'Pending'");
 $pendingCommissions = $count("SELECT COUNT(*) FROM staff_commissions WHERE status = 'Pending'");
 $draftAppraisals    = $count("SELECT COUNT(*) FROM staff_appraisals WHERE status = 'Draft'");
+$draftExits         = $count("SELECT COUNT(*) FROM payroll_final_dues WHERE status = 'Draft'");
+$awaitingApproval   = $count("SELECT COUNT(*) FROM payroll_periods WHERE status = 'Submitted'");
+$unpaidRuns         = 0;
+foreach ($periods as $p) {
+    if ($p['status'] === 'Finalised' && (int)$p['entry_count'] > 0 && periodPaymentSummary($pdo, $p['id'])['status'] !== 'Paid'
+        && ymIndex((int)$p['period_year'], (int)$p['period_month']) >= ymIndex($curYear, $curMonth) - 3) $unpaidRuns++;
+}
 $overdueRemits      = count(array_filter($latestStat, fn($s) => $s['status'] === 'Overdue'));
 $badges = [
     'loans'       => $pendingLoans,
@@ -76,93 +103,18 @@ $badges = [
     'commissions' => $pendingCommissions,
     'statutory'   => $overdueRemits,
     'performance' => $draftAppraisals,
+    'exits'       => $draftExits,
+    'payments'    => $unpaidRuns,
+    'overview'    => $awaitingApproval,
 ];
 
+ensureGlSchema($pdo);
 $pageTitle = 'Payroll & People';
 include __DIR__ . '/includes/header.php';
 include __DIR__ . '/includes/sidebar.php';
 ?>
 
-<style>
-/* ── Payroll hub ─────────────────────────────────────────────────────── */
-.ph-band { position:relative; overflow:hidden; border-radius:16px; padding:22px 24px 18px;
-           background:radial-gradient(1200px 300px at 100% -40%, rgba(34,197,94,.28), transparent 60%),
-                      linear-gradient(135deg, #0f172a 0%, #13233a 55%, #0d3b2a 100%);
-           color:#e2e8f0; box-shadow:0 10px 30px -12px rgba(2,6,23,.45); }
-.ph-band::after { content:""; position:absolute; right:-60px; bottom:-80px; width:260px; height:260px; border-radius:50%;
-                  border:38px solid rgba(255,255,255,.035); pointer-events:none; }
-.ph-kicker { font-size:10.5px; font-weight:700; letter-spacing:.16em; text-transform:uppercase; color:#86efac; }
-.ph-title  { font-size:26px; font-weight:800; color:#fff; letter-spacing:-.01em; margin-top:2px; }
-.ph-sub    { font-size:12.5px; color:#94a3b8; margin-top:2px; }
-.ph-actions { display:flex; flex-wrap:wrap; gap:8px; }
-.ph-act { display:inline-flex; align-items:center; gap:6px; padding:7px 12px; border-radius:9px; font-size:12px; font-weight:600;
-          background:rgba(255,255,255,.08); color:#e2e8f0; border:1px solid rgba(255,255,255,.12); cursor:pointer; transition:all .15s; }
-.ph-act:hover { background:rgba(255,255,255,.14); color:#fff; }
-.ph-act.primary { background:#22c55e; border-color:#22c55e; color:#052e16; }
-.ph-act.primary:hover { background:#4ade80; }
-.ph-stats { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; margin-top:18px; position:relative; z-index:1; }
-@media (min-width: 1024px) { .ph-stats { grid-template-columns:repeat(5, minmax(0,1fr)); } }
-.ph-stat { background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.09); border-radius:12px; padding:11px 13px; }
-.ph-stat-l { font-size:10.5px; color:#94a3b8; font-weight:600; letter-spacing:.04em; text-transform:uppercase; }
-.ph-stat-v { font-size:18px; font-weight:800; color:#fff; margin-top:2px; font-variant-numeric:tabular-nums; }
-.ph-stat-s { font-size:11px; color:#64748b; margin-top:1px; }
-
-.ph-tabs { display:flex; gap:4px; overflow-x:auto; padding:4px; border-radius:12px; background:var(--surface-hover); border:1px solid var(--border); }
-.ph-tab { display:inline-flex; align-items:center; gap:7px; padding:8px 13px; border-radius:9px; font-size:12.5px; font-weight:600;
-          color:var(--text-muted); white-space:nowrap; transition:all .15s; }
-.ph-tab:hover { color:var(--text); }
-.ph-tab.on { background:var(--surface); color:var(--text); box-shadow:var(--shadow-raised); }
-.ph-tab .dot { min-width:18px; height:18px; padding:0 5px; border-radius:9px; background:#f59e0b; color:#fff; font-size:10px;
-               font-weight:800; display:inline-flex; align-items:center; justify-content:center; }
-
-.ph-card { background:var(--surface); border:1px solid var(--border); border-radius:14px; }
-.ph-card-h { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:14px 18px; border-bottom:1px solid var(--border); }
-.ph-card-t { font-size:13.5px; font-weight:700; color:var(--text); }
-.ph-card-s { font-size:11.5px; color:var(--text-subtle); }
-.ph-tiles { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:12px; }
-@media (min-width: 1024px) { .ph-tiles { grid-template-columns:repeat(4, minmax(0,1fr)); } }
-.ph-tile { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:14px 16px; position:relative; overflow:hidden; }
-.ph-tile::before { content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--tone, #16a34a); }
-.ph-tile-l { font-size:11px; color:var(--text-muted); font-weight:600; }
-.ph-tile-v { font-size:20px; font-weight:800; color:var(--text); margin-top:3px; font-variant-numeric:tabular-nums; }
-.ph-tile-s { font-size:11px; color:var(--text-subtle); margin-top:1px; }
-
-.ph-table { width:100%; border-collapse:collapse; font-size:12.5px; }
-.ph-table th { text-align:left; font-size:10.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--text-subtle);
-               padding:10px 14px; border-bottom:1px solid var(--border); background:var(--surface-sunk); white-space:nowrap; }
-.ph-table td { padding:11px 14px; border-bottom:1px solid var(--border); color:var(--text); vertical-align:middle; }
-.ph-table tr:last-child td { border-bottom:0; }
-.ph-table tr:hover td { background:var(--surface-hover); }
-.ph-table .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.ph-who b { display:block; font-weight:600; color:var(--text); }
-.ph-who span { font-size:11px; color:var(--text-subtle); }
-
-.ph-chip { display:inline-flex; align-items:center; gap:5px; padding:2px 9px; border-radius:999px; font-size:11px; font-weight:600; border:1px solid; white-space:nowrap; }
-.ph-chip::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
-.chip-green  { color:#15803d; background:rgba(22,163,74,.09);  border-color:rgba(22,163,74,.22); }
-.chip-orange { color:#b45309; background:rgba(217,119,6,.09);  border-color:rgba(217,119,6,.24); }
-.chip-red    { color:#b91c1c; background:rgba(220,38,38,.08);  border-color:rgba(220,38,38,.22); }
-.chip-blue   { color:#1d4ed8; background:rgba(37,99,235,.08);  border-color:rgba(37,99,235,.2); }
-.chip-slate  { color:var(--text-muted); background:var(--surface-hover); border-color:var(--border); }
-.chip-purple { color:#7e22ce; background:rgba(147,51,234,.08); border-color:rgba(147,51,234,.2); }
-html.dark .chip-green { color:#4ade80; } html.dark .chip-orange { color:#fbbf24; } html.dark .chip-red { color:#f87171; }
-html.dark .chip-blue { color:#93c5fd; } html.dark .chip-purple { color:#d8b4fe; }
-
-.ph-bar { height:6px; border-radius:6px; background:var(--surface-hover); overflow:hidden; min-width:70px; }
-.ph-bar i { display:block; height:100%; border-radius:6px; background:linear-gradient(90deg, #16a34a, #4ade80); }
-.ph-mini { display:inline-flex; align-items:center; gap:4px; font-size:11.5px; font-weight:600; padding:4px 9px; border-radius:7px;
-           border:1px solid var(--border); background:var(--surface); color:var(--text-muted); cursor:pointer; transition:all .15s; }
-.ph-mini:hover { color:var(--text); border-color:var(--border-strong); }
-.ph-mini.ok { color:#15803d; border-color:rgba(22,163,74,.3); }
-.ph-mini.no { color:#b91c1c; border-color:rgba(220,38,38,.3); }
-.ph-empty { padding:44px 20px; text-align:center; color:var(--text-muted); font-size:13px; }
-.ph-empty b { display:block; color:var(--text); font-size:14px; margin-bottom:4px; }
-.ph-flash { padding:11px 15px; border-radius:11px; font-size:13px; font-weight:600; }
-.ph-flash.ok  { background:rgba(22,163,74,.09); color:var(--positive); border:1px solid rgba(22,163,74,.22); }
-.ph-flash.bad { background:rgba(220,38,38,.08); color:var(--danger);   border:1px solid rgba(220,38,38,.22); }
-.ph-label { display:block; font-size:11.5px; font-weight:600; color:var(--text-muted); margin-bottom:4px; }
-.ph-grid2 { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:12px; }
-</style>
+<?php include __DIR__ . '/includes/payroll_hub/styles.php'; ?>
 
 <div class="space-y-5 animate-in">
 
@@ -193,10 +145,11 @@ html.dark .chip-blue { color:#93c5fd; } html.dark .chip-purple { color:#d8b4fe; 
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
                     New payroll
                 </button>
-                <button class="ph-act" onclick="openModal('commissionModal')">Record commission</button>
+                <button class="ph-act" onclick="openVariation()">Overtime, bonus…</button>
                 <button class="ph-act" onclick="openLoanModal('advance')">Salary advance</button>
                 <button class="ph-act" onclick="openLoanModal('loan')">Staff loan</button>
-                <button class="ph-act" onclick="openModal('appraisalModal')">Start review</button>
+                <button class="ph-act" onclick="openModal('commissionModal')">Commission</button>
+                <button class="ph-act" onclick="openFinalDues()">Final dues</button>
                 <?php endif; ?>
             </div>
         </div>
@@ -228,12 +181,18 @@ html.dark .chip-blue { color:#93c5fd; } html.dark .chip-purple { color:#d8b4fe; 
 
     <!-- ── Tabs ───────────────────────────────────────────────────────── -->
     <nav class="ph-tabs" aria-label="Payroll sections">
-        <?php foreach ($tabs as $key => [$label, $icon]): ?>
-        <a href="payroll.php?tab=<?php echo $key; ?>" class="ph-tab <?php echo $tab === $key ? 'on' : ''; ?>">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="<?php echo $icon; ?>"/></svg>
-            <?php echo $e($label); ?>
-            <?php if (!empty($badges[$key])): ?><span class="dot"><?php echo (int)$badges[$key]; ?></span><?php endif; ?>
-        </a>
+        <?php $gi = 0; foreach ($tabGroups as $group => $list): ?>
+        <?php if ($gi++): ?><span class="ph-navsep" aria-hidden="true"></span><?php endif; ?>
+        <span class="ph-navgroup" role="group" aria-label="<?php echo $e($group); ?>">
+            <span class="ph-navlabel"><?php echo $e($group); ?></span>
+            <?php foreach ($list as $key => [$label, $icon]): ?>
+            <a href="payroll.php?tab=<?php echo $key; ?>" class="ph-tab <?php echo $tab === $key ? 'on' : ''; ?>" <?php echo $tab === $key ? 'aria-current="page"' : ''; ?>>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="<?php echo $icon; ?>"/></svg>
+                <?php echo $e($label); ?>
+                <?php if (!empty($badges[$key])): ?><span class="dot"><?php echo (int)$badges[$key]; ?></span><?php endif; ?>
+            </a>
+            <?php endforeach; ?>
+        </span>
         <?php endforeach; ?>
     </nav>
 
@@ -242,4 +201,5 @@ html.dark .chip-blue { color:#93c5fd; } html.dark .chip-purple { color:#d8b4fe; 
 </div>
 
 <?php include __DIR__ . '/includes/payroll_hub/modals.php'; ?>
+<?php if ($canCreate) include __DIR__ . '/includes/payroll_hub/item_modals.php'; ?>
 <?php include __DIR__ . '/includes/footer.php'; ?>

@@ -401,13 +401,27 @@
     });
   }
 
+  /**
+   * The dialog for an element with data-confirm. Optional data-confirm-title,
+   * data-confirm-ok and data-confirm-tone (danger | primary) override what is
+   * read from the message.
+   */
+  function confirmOptions(el) {
+    var o = fromMessage(el.getAttribute('data-confirm'));
+    var t = el.getAttribute('data-confirm-title'), k = el.getAttribute('data-confirm-ok'), tone = el.getAttribute('data-confirm-tone');
+    if (t) { o.title = t; o.message = String(el.getAttribute('data-confirm') || '').trim(); }
+    if (k) o.ok = k;
+    if (tone === 'danger' || tone === 'primary') o.tone = tone;
+    return o;
+  }
+
   doc.addEventListener('submit', function (e) {
     var f = e.target;
     if (!f.hasAttribute || !f.hasAttribute('data-confirm') || f._plConfirmed) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     var submitter = e.submitter || null;
-    plConfirm(fromMessage(f.getAttribute('data-confirm'))).then(function (ok) {
+    plConfirm(confirmOptions(f)).then(function (ok) {
       if (!ok) return;
       f._plConfirmed = true;
       try {
@@ -430,7 +444,7 @@
     if (!el || el.tagName === 'FORM' || el._plConfirmed) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    plConfirm(fromMessage(el.getAttribute('data-confirm'))).then(function (ok) {
+    plConfirm(confirmOptions(el)).then(function (ok) {
       if (!ok) return;
       el._plConfirmed = true;
       el.click();

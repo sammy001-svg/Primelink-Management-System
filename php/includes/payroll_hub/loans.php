@@ -96,7 +96,11 @@ $statusChip = ['Active' => 'chip-green', 'Pending' => 'chip-orange', 'Suspended'
                         <?php if (!$isAdv): ?>
                         <td><?php echo $e($r['loan_type']); ?><?php if ((float)$r['interest_rate'] > 0): ?><div style="font-size:11px;color:var(--text-subtle)"><?php echo $e(payrollPct((float)$r['interest_rate'])); ?> interest</div><?php endif; ?></td>
                         <?php endif; ?>
-                        <td class="num"><?php echo number_format((float)$r['principal'], 2); ?></td>
+                        <td class="num"><?php echo number_format((float)$r['principal'], 2); ?>
+                            <div style="font-size:11px;color:<?php echo !empty($r['disbursed_on']) ? 'var(--text-subtle)' : '#b45309'; ?>">
+                                <?php echo !empty($r['disbursed_on']) ? 'paid out ' . $e(date('j M Y', strtotime($r['disbursed_on']))) : (in_array($r['status'], ['Active', 'Suspended'], true) ? 'payout not recorded' : ''); ?>
+                            </div>
+                        </td>
                         <td class="num"><?php echo number_format((float)$r['total_repayable'], 2); ?></td>
                         <td class="num"><?php echo number_format((float)$r['installment'], 2); ?><div style="font-size:11px;color:var(--text-subtle)">× <?php echo (int)$r['installments']; ?></div></td>
                         <td style="white-space:nowrap"><?php echo $e(date('M Y', mktime(0, 0, 0, (int)$r['start_month'], 1, (int)$r['start_year']))); ?></td>
@@ -125,6 +129,9 @@ $statusChip = ['Active' => 'chip-green', 'Pending' => 'chip-orange', 'Suspended'
                                     <button class="ph-mini <?php echo $cls; ?>"><?php echo $e($lbl); ?></button>
                                 </form>
                                 <?php endforeach; ?>
+                                <?php if (in_array($r['status'], ['Active', 'Suspended', 'Cleared'], true) && empty($r['disbursed_on'])): ?>
+                                <button class="ph-mini ok" onclick='openDisburse(<?php echo json_encode(["id" => $r["id"], "ref" => $r["reference"], "name" => $r["full_name"], "principal" => (float)$r["principal"]], JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP); ?>)'>Pay out</button>
+                                <?php endif; ?>
                                 <?php if (in_array($r['status'], ['Active', 'Suspended'], true) && $r['balance'] > 0): ?>
                                 <button class="ph-mini" onclick='openRepayment(<?php echo json_encode(["id" => $r["id"], "ref" => $r["reference"], "name" => $r["full_name"], "balance" => $r["balance"]], JSON_HEX_APOS | JSON_HEX_QUOT); ?>)'>Repay</button>
                                 <?php endif; ?>
