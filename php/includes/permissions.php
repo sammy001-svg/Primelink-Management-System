@@ -30,7 +30,7 @@ const PERM_MODULES = [
     'reports'        => ['view'],
     'landlords'      => ['view', 'create', 'edit', 'delete'],
     'hr'             => ['view', 'create', 'edit', 'delete'],
-    'payroll'        => ['view', 'create', 'edit'],
+    'payroll'        => ['view', 'create', 'edit', 'approve'],   // approve = approve payrolls, final dues, reopen
     'leave'          => ['view', 'create', 'edit'],
     'announcements'  => ['view', 'create', 'edit', 'delete'],
 ];
@@ -111,6 +111,9 @@ const PERM_PAGE_MAP = [
     'payroll.php'           => 'payroll',
     'payroll_period.php'    => 'payroll',
     'payroll_exports.php'   => 'payroll',
+    'payroll_employee.php'  => 'payroll',
+    'payroll_final_dues.php'=> 'payroll',
+    'payroll_reports.php'   => 'payroll',
     'payslip.php'           => 'payroll',
     'p9.php'                => 'payroll',
     'appraisal.php'         => 'payroll',

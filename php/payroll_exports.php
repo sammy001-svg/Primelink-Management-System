@@ -39,7 +39,7 @@ $co    = payslipCompany($pdo);
 $nums  = getSettings($pdo, ['kra_pin', 'nssf_employer_no', 'shif_employer_no', 'nita_employer_no']);
 
 $q = $pdo->prepare("
-    SELECT pe.*, e.full_name, e.staff_no, e.id_number, e.phone, e.role_title, e.department,
+    SELECT pe.*, e.full_name, e.staff_no, e.id_number, e.phone, e.role AS role_title, e.department,
            tp.kra_pin, tp.nssf_number, tp.shif_number
     FROM payroll_entries pe
     JOIN employees e ON e.id = pe.employee_id

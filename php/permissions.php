@@ -193,7 +193,7 @@ include __DIR__ . '/includes/sidebar.php';
                     <!-- Column headers -->
                     <div class="grid perm-grid bg-slate-50 dark:bg-slate-800/50 border-b border-slate-100 dark:border-slate-800">
                         <div class="px-5 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest">Module</div>
-                        <?php foreach (['View', 'Create', 'Edit', 'Delete'] as $col): ?>
+                        <?php foreach (['View', 'Create', 'Edit', 'Delete', 'Approve'] as $col): ?>
                         <div class="px-3 py-3 text-center text-[10px] font-black text-slate-400 uppercase tracking-widest"><?php echo $col; ?></div>
                         <?php endforeach; ?>
                         <div class="px-3 py-3 text-center text-[10px] font-black text-slate-400 uppercase tracking-widest">All</div>
@@ -208,7 +208,7 @@ include __DIR__ . '/includes/sidebar.php';
                     <?php foreach ($modules as $mod):
                         $modActions = PERM_MODULES[$mod] ?? [];
                         $modLabel   = PERM_MODULE_LABELS[$mod] ?? $mod;
-                        $allActions = ['view', 'create', 'edit', 'delete'];
+                        $allActions = ['view', 'create', 'edit', 'delete', 'approve'];
                     ?>
                     <div class="grid perm-grid border-b border-slate-100 dark:border-slate-800 hover:bg-slate-50/30 dark:hover:bg-slate-800/10 transition-colors" data-module="<?php echo $mod; ?>">
                         <div class="px-5 py-3.5">
@@ -271,7 +271,7 @@ include __DIR__ . '/includes/sidebar.php';
 <style>
 .perm-grid {
     display: grid;
-    grid-template-columns: 1fr repeat(4, 60px) 56px;
+    grid-template-columns: 1fr repeat(5, 60px) 56px;
     align-items: center;
 }
 </style>

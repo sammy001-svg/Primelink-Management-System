@@ -267,7 +267,141 @@ function bankAccountBalances(PDO $pdo): array {
             }
         } catch (PDOException $e) {}
     }
+
+    // Payroll: salaries, remittances and staff loans out, loan repayments in
+    foreach (payrollCashBookTotals($pdo) as $id => $v) {
+        if (!isset($totals[$id])) continue;
+        $totals[$id]['paid_out'] += $v['out'];
+        $totals[$id]['received'] += $v['in'];
+        $totals[$id]['balance']  += $v['in'] - $v['out'];
+    }
     return $totals;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   PAYROLL IN THE CASH BOOK
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/** Money in and out of each account through payroll, keyed by account id. */
+function payrollCashBookTotals(PDO $pdo): array {
+    $t = [];
+    $q = [
+        ['out', "SELECT bank_account_id AS id, SUM(amount) AS v FROM payroll_payments WHERE bank_account_id IS NOT NULL GROUP BY bank_account_id"],
+        ['out', "SELECT bank_account_id AS id, SUM(amount) AS v FROM statutory_remittances WHERE bank_account_id IS NOT NULL GROUP BY bank_account_id"],
+        ['out', "SELECT disburse_account_id AS id, SUM(principal) AS v FROM staff_loans
+                 WHERE disburse_account_id IS NOT NULL AND disbursed_on IS NOT NULL AND status NOT IN ('Pending', 'Rejected') GROUP BY disburse_account_id"],
+        ['in',  "SELECT bank_account_id AS id, SUM(amount) AS v FROM staff_loan_payments
+                 WHERE bank_account_id IS NOT NULL AND period_id IS NULL GROUP BY bank_account_id"],
+    ];
+    foreach ($q as [$dir, $sql]) {
+        try {
+            foreach ($pdo->query($sql)->fetchAll() as $r) {
+                $t[$r['id']] ??= ['in' => 0.0, 'out' => 0.0];
+                $t[$r['id']][$dir] += (float)$r['v'];
+            }
+        } catch (PDOException $e) {
+            // Payroll not set up on this install
+        }
+    }
+    return $t;
+}
+
+/**
+ * Payroll lines in an account's cash book. Net salaries paid together are one
+ * line, as the bank statement shows a bulk payment.
+ */
+function payrollCashBookLines(PDO $pdo, string $accountId): array {
+    $lines  = [];
+    $month  = fn($y, $m) => date('M Y', mktime(0, 0, 0, (int)$m, 1, (int)$y));
+    $labels = ['PAYE' => 'PAYE', 'NSSF' => 'NSSF', 'SHIF' => 'SHIF', 'AHL' => 'Housing Levy', 'NITA' => 'NITA levy', 'HELB' => 'HELB'];
+    $bodies = ['PAYE' => 'Kenya Revenue Authority', 'NSSF' => 'NSSF', 'SHIF' => 'Social Health Authority', 'AHL' => 'Kenya Revenue Authority',
+               'NITA' => 'NITA', 'HELB' => 'HELB'];
+
+    try {
+        $st = $pdo->prepare("
+            SELECT p.batch_id, MIN(p.paid_on) AS paid_on, SUM(p.amount) AS amount, COUNT(*) AS n, MAX(p.method) AS method,
+                   MAX(p.reference) AS reference, MAX(p.created_at) AS created_at, MAX(e.full_name) AS one_name,
+                   pp.period_year, pp.period_month
+            FROM payroll_payments p
+            JOIN payroll_periods pp ON pp.id = p.period_id
+            LEFT JOIN employees e ON e.id = p.employee_id
+            WHERE p.bank_account_id = ?
+            GROUP BY p.batch_id, pp.period_year, pp.period_month");
+        $st->execute([$accountId]);
+        foreach ($st->fetchAll() as $r) {
+            $lines[] = [
+                'type'        => 'salary',
+                'id'          => (string)$r['batch_id'],
+                'date'        => substr((string)$r['paid_on'], 0, 10),
+                'sort'        => (string)$r['created_at'],
+                'signed'      => -round((float)$r['amount'], 2),
+                'doc'         => 'SAL-' . sprintf('%04d%02d', (int)$r['period_year'], (int)$r['period_month']),
+                'ref'         => trim((string)($r['reference'] ?: $r['method'])),
+                'description' => 'Net salaries — ' . $month($r['period_year'], $r['period_month']) . ((int)$r['n'] > 1 ? ' (' . (int)$r['n'] . ' staff)' : ''),
+                'party'       => (int)$r['n'] === 1 ? (string)$r['one_name'] : 'Staff',
+            ];
+        }
+    } catch (PDOException $e) {}
+
+    try {
+        $st = $pdo->prepare("SELECT r.*, pp.period_year, pp.period_month FROM statutory_remittances r
+                             JOIN payroll_periods pp ON pp.id = r.period_id WHERE r.bank_account_id = ?");
+        $st->execute([$accountId]);
+        foreach ($st->fetchAll() as $r) {
+            $lines[] = [
+                'type'        => 'statutory',
+                'id'          => (string)$r['id'],
+                'date'        => substr((string)$r['paid_on'], 0, 10),
+                'sort'        => (string)$r['created_at'],
+                'signed'      => -round((float)$r['amount'], 2),
+                'doc'         => '',
+                'ref'         => trim((string)$r['reference']),
+                'description' => ($labels[$r['authority']] ?? $r['authority']) . ' — ' . $month($r['period_year'], $r['period_month']),
+                'party'       => $bodies[$r['authority']] ?? '',
+            ];
+        }
+    } catch (PDOException $e) {}
+
+    try {
+        $st = $pdo->prepare("SELECT l.*, e.full_name FROM staff_loans l JOIN employees e ON e.id = l.employee_id
+                             WHERE l.disburse_account_id = ? AND l.disbursed_on IS NOT NULL AND l.status NOT IN ('Pending', 'Rejected')");
+        $st->execute([$accountId]);
+        foreach ($st->fetchAll() as $r) {
+            $lines[] = [
+                'type'        => 'staffloan',
+                'id'          => (string)$r['id'],
+                'date'        => substr((string)$r['disbursed_on'], 0, 10),
+                'sort'        => (string)$r['created_at'],
+                'signed'      => -round((float)$r['principal'], 2),
+                'doc'         => (string)$r['reference'],
+                'ref'         => trim((string)($r['disburse_ref'] ?: $r['disburse_method'])),
+                'description' => ($r['kind'] === 'advance' ? 'Salary advance' : (string)$r['loan_type']) . ' paid out',
+                'party'       => (string)$r['full_name'],
+            ];
+        }
+    } catch (PDOException $e) {}
+
+    try {
+        $st = $pdo->prepare("SELECT p.*, l.reference AS loan_ref, e.full_name FROM staff_loan_payments p
+                             JOIN staff_loans l ON l.id = p.loan_id JOIN employees e ON e.id = l.employee_id
+                             WHERE p.bank_account_id = ? AND p.period_id IS NULL");
+        $st->execute([$accountId]);
+        foreach ($st->fetchAll() as $r) {
+            $lines[] = [
+                'type'        => 'loanrepay',
+                'id'          => (string)$r['id'],
+                'date'        => substr((string)($r['paid_on'] ?: $r['created_at']), 0, 10),
+                'sort'        => (string)$r['created_at'],
+                'signed'      => round((float)$r['amount'], 2),
+                'doc'         => (string)$r['loan_ref'],
+                'ref'         => trim((string)$r['method']),
+                'description' => 'Staff loan repayment',
+                'party'       => (string)$r['full_name'],
+            ];
+        }
+    } catch (PDOException $e) {}
+
+    return $lines;
 }
 
 /** Payments recorded without an account — the reconciliation backlog. */

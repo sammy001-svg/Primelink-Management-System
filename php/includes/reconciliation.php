@@ -365,6 +365,10 @@ function bankBookLines(PDO $pdo, string $accountId): array {
         error_log('cash book: expenses — ' . $e->getMessage());
     }
 
+    // ── Payroll: net salaries (one line per batch, as the bank shows it),
+    //    statutory remittances, staff loans paid out and repaid by hand ──
+    foreach (payrollCashBookLines($pdo, $accountId) as $l) $lines[] = $l;
+
     // ── Entries made straight to the cash book ────────────────────────
     try {
         $st = $pdo->prepare("

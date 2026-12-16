@@ -19,6 +19,7 @@
  */
 
 require_once __DIR__ . '/payroll_calc.php';
+require_once __DIR__ . '/hr_schema.php';
 
 const LOAN_TYPES       = ['Staff loan', 'Emergency loan', 'School fees loan', 'Asset / equipment loan', 'Other'];
 const COMMISSION_TYPES = ['Letting commission', 'Rent collection', 'Sales commission', 'Referral', 'Performance bonus', 'Other'];
@@ -51,8 +52,14 @@ function ensurePayrollExtras(PDO $pdo): void {
     if ($done) return;
     $done = true;
 
+    ensureHrSchema($pdo);          // employee columns the pay run reads (hire and leaving dates)
     ensurePayrollTables($pdo);
-    if (!empty($_SESSION['pl_payroll_extras_v1'])) return;
+    if (empty($_SESSION['pl_payroll_extras_v1'])) ensurePayrollRegisters($pdo);
+    ensurePayrollProSchema($pdo);  // pay items, payments, approval, final dues
+}
+
+/** Loans, commissions, remittances and appraisals. */
+function ensurePayrollRegisters(PDO $pdo): void {
 
     $sqls = [
         "CREATE TABLE IF NOT EXISTS staff_loans (
@@ -474,7 +481,7 @@ function leaveMatrix(PDO $pdo, int $year): array {
 
 /** Totals of every money column on a period's entries. */
 function periodTotals(PDO $pdo, string $periodId): array {
-    $cols = array_values(array_filter(payrollEntryColumns(), fn($c) => $c !== 'unpaid_leave_days'));
+    $cols = array_values(array_filter(payrollEntryColumns(), fn($c) => !in_array($c, PAYROLL_COUNT_COLUMNS, true)));
     $sel  = implode(', ', array_map(fn($c) => "COALESCE(SUM(`$c`), 0) AS `$c`", $cols));
     try {
         $st = $pdo->prepare("SELECT COUNT(*) AS employees, SUM(gross_pay > 0) AS paid_employees, $sel
@@ -581,7 +588,7 @@ function defaultAppraisalKpis(): array {
 function staffAppraisals(PDO $pdo, ?string $employeeId = null): array {
     try {
         $st = $pdo->prepare("
-            SELECT a.*, e.full_name, e.staff_no, e.department, e.role_title,
+            SELECT a.*, e.full_name, e.staff_no, e.department, e.role AS role_title,
                    (SELECT COUNT(*) FROM staff_appraisal_kpis k WHERE k.appraisal_id = a.id) AS kpi_count
             FROM staff_appraisals a
             JOIN employees e ON e.id = a.employee_id
@@ -606,3 +613,10 @@ function ratingTone(?int $rating): string {
         default => 'slate',
     };
 }
+
+/* The rest of the payroll module: pay items and the pay run, final dues,
+   paying staff and the general ledger. */
+require_once __DIR__ . '/payroll_items.php';
+require_once __DIR__ . '/payroll_exit.php';
+require_once __DIR__ . '/payroll_pay.php';
+require_once __DIR__ . '/payroll_gl.php';

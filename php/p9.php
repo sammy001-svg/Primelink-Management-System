@@ -25,7 +25,7 @@ $companyAddr = getSetting($pdo, 'company_address', '');
 $companyPin  = getSetting($pdo, 'kra_pin', '');
 
 // Everyone with a finalised payroll in the year — including staff who have since left
-$sql = "SELECT DISTINCT e.id, e.full_name, e.staff_no, e.role_title, e.department, e.id_number,
+$sql = "SELECT DISTINCT e.id, e.full_name, e.staff_no, e.role AS role_title, e.department, e.id_number,
                tp.kra_pin, tp.nssf_number, tp.shif_number
         FROM employees e
         JOIN payroll_entries pe ON pe.employee_id = e.id

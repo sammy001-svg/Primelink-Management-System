@@ -14,7 +14,7 @@ require_once __DIR__ . '/includes/payroll_extras.php';
 ensurePayrollExtras($pdo);
 
 $id = trim((string)($_GET['id'] ?? ''));
-$st = $pdo->prepare("SELECT a.*, e.full_name, e.staff_no, e.role_title, e.department, e.hire_date
+$st = $pdo->prepare("SELECT a.*, e.full_name, e.staff_no, e.role AS role_title, e.department, e.hire_date
                      FROM staff_appraisals a JOIN employees e ON e.id = a.employee_id WHERE a.id = ?");
 $st->execute([$id]);
 $a = $st->fetch();

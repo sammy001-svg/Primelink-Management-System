@@ -42,7 +42,7 @@ function payslipCompany(PDO $pdo): array {
 function payslipData(PDO $pdo, string $entryId): ?array {
     $st = $pdo->prepare("
         SELECT pe.*, pp.period_year, pp.period_month, pp.status AS period_status, pp.id AS pid,
-               e.full_name, e.staff_no, e.id_number, e.role_title, e.department, e.email AS emp_email, e.hire_date,
+               e.full_name, e.staff_no, e.id_number, e.role AS role_title, e.department, e.email AS emp_email, e.hire_date,
                tp.kra_pin, tp.nssf_number, tp.shif_number
         FROM payroll_entries pe
         JOIN payroll_periods pp ON pp.id = pe.period_id

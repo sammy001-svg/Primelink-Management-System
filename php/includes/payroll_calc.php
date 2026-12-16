@@ -77,6 +77,7 @@ function payrollRules(int $year, int $month): array {
         'reform'           => $reform,              // SHIF & AHL deductible before PAYE
         'ahl_relief'       => !$reform && $ym >= '2023-07',
         'mortgage_cap'     => $reform ? 30000.0 : 25000.0,
+        'pension_cap'      => $reform ? 30000.0 : 20000.0,   // NSSF + registered pension, a month
         'personal_relief'  => PERSONAL_RELIEF,
     ];
 }
@@ -97,7 +98,8 @@ function payrollRulesSummary(int $year, int $month): array {
         $out[] = ['Housing Levy', '1.5% employee + 1.5% employer' . ($r['reform'] ? ' · deductible before PAYE' : ' · 15% relief')];
     }
     $out[] = ['NITA', 'KSh 50 per employee (employer)'];
-    $out[] = ['Reliefs', 'Insurance 15% to KSh 5,000 · mortgage interest to KSh ' . number_format($r['mortgage_cap'])];
+    $out[] = ['Reliefs', 'Insurance 15% to KSh 5,000 · mortgage interest to KSh ' . number_format($r['mortgage_cap'])
+                       . ' · NSSF + pension to KSh ' . number_format($r['pension_cap'])];
     return $out;
 }
 
@@ -173,16 +175,22 @@ function calcHousingLevy(float $gross, ?array $rules = null): array {
 /**
  * PAYE on the period's rules.
  *
- * @param array $in gross, nssf, shif, ahl, insurance_premiums, mortgage_interest
+ * NSSF and contributions to a registered pension scheme are allowed together
+ * up to the monthly cap; non-cash benefits are taxed but not paid in cash.
+ *
+ * @param array $in gross, nssf, shif, ahl, insurance_premiums, mortgage_interest, pension, benefits
  */
 function calcPAYE(array $in, array $rules): array {
-    $gross    = (float)$in['gross'];
+    $gross    = (float)$in['gross'] + max(0.0, (float)($in['benefits'] ?? 0));
     $nssf     = (float)$in['nssf'];
     $shif     = (float)$in['shif'];
     $ahl      = (float)$in['ahl'];
     $mortgage = min(max(0.0, (float)($in['mortgage_interest'] ?? 0)), $rules['mortgage_cap']);
+    $pension  = max(0.0, (float)($in['pension'] ?? 0));
+    $retire   = min($nssf + $pension, $rules['pension_cap'] ?? 20000.0);
+    if ($pension <= 0) $retire = $nssf;   // NSSF alone is always allowed in full
 
-    $allowable = $nssf + $mortgage + ($rules['reform'] ? $shif + $ahl : 0.0);
+    $allowable = $retire + $mortgage + ($rules['reform'] ? $shif + $ahl : 0.0);
     $taxable   = max(0.0, $gross - $allowable);
 
     $tax = 0.0;
@@ -204,6 +212,7 @@ function calcPAYE(array $in, array $rules): array {
 
     return [
         'allowable'          => round($allowable, 2),
+        'retirement'         => round($retire, 2),
         'mortgage'           => round($mortgage, 2),
         'taxable'            => round($taxable, 2),
         'paye_before_relief' => $tax,
@@ -223,34 +232,58 @@ function calcPAYE(array $in, array $rules): array {
  * @param float $basicSalary contractual monthly basic
  * @param array $tp  allowances (house_allowance, transport_allowance, medical_allowance, other_allowances),
  *                   commission, unpaid_leave_days, helb_amount, loan_amount, advance_deduction,
- *                   other_deduction, insurance_premiums, mortgage_interest, nssf_type, use_shif
+ *                   other_deduction, insurance_premiums, mortgage_interest, nssf_type, use_shif,
+ *                   and from the pay items:
+ *                     employed_days     working days on the payroll this month (joiners and leavers);
+ *                                       basic and the fixed allowances are paid for these days only
+ *                     extra_earnings    taxable cash earnings (overtime, bonus, arrears, leave pay…)
+ *                     nontax_earnings   cash paid that is not pay (per diem, mileage, reimbursements)
+ *                     benefits_in_kind  taxable value of non-cash benefits (car, housing)
+ *                     pension_employee  contribution to a registered scheme, allowed before tax
+ *                     pension_employer  the employer's matching contribution (a cost, not a deduction)
+ *                     item_deductions   deductions after tax (SACCO, welfare, union dues, insurance…)
+ *                     item_insurance    of those, premiums that qualify for insurance relief
  */
 function calculateFullPayroll(float $basicSalary, array $tp, ?int $year = null, ?int $month = null): array {
     $year  = $year  ?: (int)date('Y');
     $month = $month ?: (int)date('n');
     $rules = payrollRules($year, $month);
 
-    // Unpaid leave comes off basic pay, pro rata to the month's working days
+    // A part month is paid for the working days on the payroll; unpaid
+    // leave comes off what is left. Both pro rata to the month's working days.
     $workDays   = workingDaysInMonth($year, $month);
-    $unpaidDays = max(0.0, min((float)$workDays, (float)($tp['unpaid_leave_days'] ?? 0)));
+    $employed   = max(0.0, min((float)$workDays, (float)($tp['employed_days'] ?? $workDays)));
+    $factor     = $employed / $workDays;
+    $prorata    = round($basicSalary * ($workDays - $employed) / $workDays, 2);
+    $unpaidDays = max(0.0, min($employed, (float)($tp['unpaid_leave_days'] ?? 0)));
     $unpaid     = round($basicSalary * $unpaidDays / $workDays, 2);
 
-    $house      = (float)($tp['house_allowance']     ?? 0);
-    $transport  = (float)($tp['transport_allowance'] ?? 0);
-    $medical    = (float)($tp['medical_allowance']   ?? 0);
-    $other      = (float)($tp['other_allowances']    ?? 0);
-    $commission = (float)($tp['commission']          ?? 0);
-    $gross      = max(0.0, $basicSalary - $unpaid + $house + $transport + $medical + $other + $commission);
+    $part       = fn(string $k) => round((float)($tp[$k] ?? 0) * $factor, 2);
+    $house      = $part('house_allowance');
+    $transport  = $part('transport_allowance');
+    $medical    = $part('medical_allowance');
+    $other      = $part('other_allowances');
+    $commission = (float)($tp['commission']       ?? 0);
+    $extra      = (float)($tp['extra_earnings']   ?? 0);
+    $nontax     = max(0.0, (float)($tp['nontax_earnings']  ?? 0));
+    $benefits   = max(0.0, (float)($tp['benefits_in_kind'] ?? 0));
+    $gross      = max(0.0, $basicSalary - $prorata - $unpaid + $house + $transport + $medical + $other + $commission + $extra);
+
+    $pensionEe  = max(0.0, (float)($tp['pension_employee'] ?? 0));
+    $pensionEr  = max(0.0, (float)($tp['pension_employer'] ?? 0));
+    $itemDed    = max(0.0, (float)($tp['item_deductions']  ?? 0));
 
     $nssf    = calcNSSF($gross, $rules, (string)($tp['nssf_type'] ?? 'new'));
     $shif    = calcSHIF($gross, $rules, (bool)($tp['use_shif'] ?? true));
     $housing = calcHousingLevy($gross, $rules);
     $tax     = calcPAYE([
         'gross'              => $gross,
+        'benefits'           => $benefits,
         'nssf'               => $nssf['employee'],
+        'pension'            => $pensionEe,
         'shif'               => $shif,
         'ahl'                => $housing['employee'],
-        'insurance_premiums' => (float)($tp['insurance_premiums'] ?? 0),
+        'insurance_premiums' => (float)($tp['insurance_premiums'] ?? 0) + max(0.0, (float)($tp['item_insurance'] ?? 0)),
         'mortgage_interest'  => (float)($tp['mortgage_interest']  ?? 0),
     ], $rules);
 
@@ -260,11 +293,14 @@ function calculateFullPayroll(float $basicSalary, array $tp, ?int $year = null, 
     $otherDed = (float)($tp['other_deduction']   ?? 0);
 
     $statutory = $nssf['employee'] + $shif + $housing['employee'] + $tax['paye'];
-    $totalDed  = $statutory + $helb + $loan + $advance + $otherDed;
+    $totalDed  = $statutory + $helb + $loan + $advance + $otherDed + $pensionEe + $itemDed;
     $nita      = $gross > 0 ? NITA_LEVY : 0.0;
 
     return [
         'basic_salary'           => round($basicSalary, 2),
+        'work_days'              => $workDays,
+        'employed_days'          => round($employed, 1),
+        'prorata_deduction'      => $prorata,
         'unpaid_leave_days'      => round($unpaidDays, 1),
         'unpaid_leave_deduction' => $unpaid,
         'house_allowance'        => round($house, 2),
@@ -272,7 +308,11 @@ function calculateFullPayroll(float $basicSalary, array $tp, ?int $year = null, 
         'medical_allowance'      => round($medical, 2),
         'other_allowances'       => round($other, 2),
         'commission'             => round($commission, 2),
+        'extra_earnings'         => round($extra, 2),
         'gross_pay'              => round($gross, 2),
+        'nontax_earnings'        => round($nontax, 2),
+        'benefits_in_kind'       => round($benefits, 2),
+        'total_earnings'         => round($gross + $nontax, 2),
         'nssf_employee'          => $nssf['employee'],
         'nssf_employer'          => $nssf['employer'],
         'nssf_tier1'             => $nssf['tier1'],
@@ -281,6 +321,7 @@ function calculateFullPayroll(float $basicSalary, array $tp, ?int $year = null, 
         'housing_levy'           => $housing['employee'],
         'housing_levy_employer'  => $housing['employer'],
         'mortgage_deduction'     => $tax['mortgage'],
+        'pension_relief'         => $tax['retirement'],
         'allowable_deductions'   => $tax['allowable'],
         'taxable_pay'            => $tax['taxable'],
         'paye_before_relief'     => $tax['paye_before_relief'],
@@ -292,11 +333,14 @@ function calculateFullPayroll(float $basicSalary, array $tp, ?int $year = null, 
         'loan_deduction'         => round($loan, 2),
         'advance_deduction'      => round($advance, 2),
         'other_deductions'       => round($otherDed, 2),
+        'pension_employee'       => round($pensionEe, 2),
+        'item_deductions'        => round($itemDed, 2),
         'statutory_deductions'   => round($statutory, 2),
         'total_deductions'       => round($totalDed, 2),
-        'net_pay'                => round($gross - $totalDed, 2),
+        'net_pay'                => round($gross + $nontax - $totalDed, 2),
+        'pension_employer'       => round($pensionEr, 2),
         'nita_employer'          => $nita,
-        'employer_cost'          => round($gross + $nssf['employer'] + $housing['employer'] + $nita, 2),
+        'employer_cost'          => round($gross + $nontax + $nssf['employer'] + $housing['employer'] + $nita + $pensionEr, 2),
     ];
 }
 
@@ -385,9 +429,45 @@ function ensurePayrollTables(PDO $pdo): void {
     ];
     foreach ($sqls as $sql) { try { $pdo->exec($sql); } catch (PDOException $e) {} }
 
-    // Columns added with commissions, unpaid leave and the 2024 tax reform
-    $cacheKey = 'pl_payroll_schema_v2';
+    // Columns added with commissions, unpaid leave and the 2024 tax reform,
+    // then with pay items, part months, approval and final dues
+    $cacheKey = 'pl_payroll_schema_v3';
     if (!empty($_SESSION[$cacheKey])) return;
+    foreach ([
+        'work_days'              => 'TINYINT NOT NULL DEFAULT 0',
+        'employed_days'          => 'DECIMAL(5,1) NULL',
+        'prorata_deduction'      => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+        'extra_earnings'         => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+        'nontax_earnings'        => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+        'benefits_in_kind'       => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+        'total_earnings'         => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+        'pension_relief'         => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+        'pension_employee'       => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+        'item_deductions'        => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+        'pension_employer'       => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+        'entry_type'             => "VARCHAR(10) NOT NULL DEFAULT 'regular'",
+        'final_dues_id'          => 'VARCHAR(36) NULL',
+    ] as $col => $def) {
+        payrollEnsureColumn($pdo, 'payroll_entries', $col, $def);
+    }
+    foreach ([
+        'pay_date'       => 'DATE NULL',
+        'submitted_by'   => 'VARCHAR(36) NULL',
+        'submitted_at'   => 'DATETIME NULL',
+        'approved_by'    => 'VARCHAR(36) NULL',
+        'approved_at'    => 'DATETIME NULL',
+        'returned_note'  => 'VARCHAR(255) NULL',
+        'generated_by'   => 'VARCHAR(36) NULL',
+        'generated_at'   => 'DATETIME NULL',
+    ] as $col => $def) {
+        payrollEnsureColumn($pdo, 'payroll_periods', $col, $def);
+    }
+    foreach ([
+        'pay_method'  => "VARCHAR(12) NOT NULL DEFAULT 'Auto'",
+        'mpesa_phone' => 'VARCHAR(20) NULL',
+    ] as $col => $def) {
+        payrollEnsureColumn($pdo, 'employee_tax_profile', $col, $def);
+    }
     foreach ([
         'unpaid_leave_days'      => 'DECIMAL(5,1) NOT NULL DEFAULT 0',
         'unpaid_leave_deduction' => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
@@ -409,16 +489,20 @@ function ensurePayrollTables(PDO $pdo): void {
 /** The columns calculateFullPayroll() returns that are stored on an entry, in order. */
 function payrollEntryColumns(): array {
     return [
-        'basic_salary', 'unpaid_leave_days', 'unpaid_leave_deduction',
-        'house_allowance', 'transport_allowance', 'medical_allowance', 'other_allowances', 'commission',
-        'gross_pay', 'nssf_employee', 'nssf_employer', 'nssf_tier1', 'nssf_tier2',
+        'basic_salary', 'work_days', 'employed_days', 'prorata_deduction', 'unpaid_leave_days', 'unpaid_leave_deduction',
+        'house_allowance', 'transport_allowance', 'medical_allowance', 'other_allowances', 'commission', 'extra_earnings',
+        'gross_pay', 'nontax_earnings', 'benefits_in_kind', 'total_earnings',
+        'nssf_employee', 'nssf_employer', 'nssf_tier1', 'nssf_tier2',
         'shif', 'housing_levy', 'housing_levy_employer',
-        'mortgage_deduction', 'allowable_deductions', 'taxable_pay', 'paye_before_relief',
+        'mortgage_deduction', 'pension_relief', 'allowable_deductions', 'taxable_pay', 'paye_before_relief',
         'personal_relief', 'insurance_relief', 'housing_relief', 'paye',
-        'helb', 'loan_deduction', 'advance_deduction', 'other_deductions',
-        'statutory_deductions', 'total_deductions', 'net_pay', 'nita_employer', 'employer_cost',
+        'helb', 'loan_deduction', 'advance_deduction', 'other_deductions', 'pension_employee', 'item_deductions',
+        'statutory_deductions', 'total_deductions', 'net_pay', 'pension_employer', 'nita_employer', 'employer_cost',
     ];
 }
+
+/** Entry columns that are counts, not money, so are left out of totals. */
+const PAYROLL_COUNT_COLUMNS = ['unpaid_leave_days', 'work_days', 'employed_days'];
 
 function monthName(int $m): string {
     return date('F', mktime(0, 0, 0, $m, 1));

@@ -45,6 +45,20 @@ const GL_RULES = [
     'income_other'    => ['Any other charge',                           '4700', 'Other Income',                'Revenue'],
     'deposit'         => ['Tenant deposits charged',                    '2100', 'Security Deposits Payable',   'Liability'],
     'landlord_direct' => ['Rent paid directly to the landlord',         '2300', 'Owner Distributions Payable', 'Liability'],
+    // Payroll
+    'pay_salaries'    => ['Payroll — gross salaries, wages, allowances and reimbursements', '5100', 'Salaries & Wages', 'Expense'],
+    'pay_employer'    => ['Payroll — employer NSSF, Housing Levy, NITA, pension and cover', '5110', 'Employer Payroll Contributions', 'Expense'],
+    'pay_net'         => ['Payroll — net pay owed to staff until paid', '2500', 'Net Salaries Payable',             'Liability'],
+    'pay_paye'        => ['Payroll — PAYE withheld',                    '2510', 'PAYE Payable',                     'Liability'],
+    'pay_nssf'        => ['Payroll — NSSF, employee and employer',      '2520', 'NSSF Payable',                     'Liability'],
+    'pay_shif'        => ['Payroll — SHIF withheld',                    '2530', 'SHIF Payable',                     'Liability'],
+    'pay_ahl'         => ['Payroll — Housing Levy, employee and employer', '2540', 'Housing Levy Payable',          'Liability'],
+    'pay_nita'        => ['Payroll — NITA levy',                        '2550', 'NITA Levy Payable',                'Liability'],
+    'pay_helb'        => ['Payroll — HELB deductions',                  '2560', 'HELB Payable',                     'Liability'],
+    'pay_pension'     => ['Payroll — pension contributions',            '2570', 'Pension Contributions Payable',    'Liability'],
+    'pay_other'       => ['Payroll — SACCO, welfare, union and other deductions', '2580', 'Other Payroll Deductions Payable', 'Liability'],
+    'pay_loans'       => ['Staff loans and salary advances',            '1450', 'Staff Loans & Advances',           'Asset'],
+    'pay_writeoff'    => ['Staff loans written off',                    '5900', 'Other Expenses',                   'Expense'],
 ];
 
 /** The chart a fresh install starts with. */

@@ -31,7 +31,7 @@ $err      = (string)($_GET['error'] ?? '');
 $e        = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 
 $entries = $pdo->prepare("
-    SELECT pe.*, e.full_name, e.staff_no, e.role_title, e.department
+    SELECT pe.*, e.full_name, e.staff_no, e.role AS role_title, e.department
     FROM payroll_entries pe
     JOIN employees e ON e.id = pe.employee_id
     WHERE pe.period_id = ?
