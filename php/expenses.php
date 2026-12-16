@@ -8,6 +8,10 @@ require_once __DIR__ . '/includes/auth.php';
 requireRole(['admin', 'staff']);
 
 require_once __DIR__ . '/includes/settings.php';
+require_once __DIR__ . '/includes/corrections.php';
+require_once __DIR__ . '/includes/bank_accounts.php';
+ensureBankAccountSchema($pdo);
+ensureColumn($pdo, 'expenses', 'bank_account_id', 'VARCHAR(36) NULL');   // the account it was paid from
 
 $pageTitle = "Business Expenses";
 $user      = getCurrentUser($pdo);
@@ -90,6 +94,7 @@ foreach ($expenses as $e) {
         'notes'       => $e['notes']  ?? '',
         'property_id' => $e['property_id'] ?? '',
         'expense_date'=> $e['expense_date'],
+        'bank_account_id' => $e['bank_account_id'] ?? '',
     ];
 }
 
@@ -376,6 +381,14 @@ include __DIR__ . '/includes/sidebar.php';
                     <?php endforeach; ?>
                 </select>
             </div>
+            <?php echo renderBankAccountSelect($pdo, [
+                'name'        => 'bank_account_id',
+                'id'          => 'newExpBank',
+                'label'       => 'Paid From',
+                'required'    => false,
+                'class'       => 'form-input w-full',
+                'label_class' => 'text-[10px] font-black text-slate-400 uppercase tracking-widest px-1',
+            ]); ?>
             <div class="space-y-2">
                 <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Notes (Optional)</label>
                 <textarea name="notes" rows="2" placeholder="Any relevant details…" class="form-input w-full resize-none"></textarea>
@@ -435,6 +448,14 @@ include __DIR__ . '/includes/sidebar.php';
                     <?php endforeach; ?>
                 </select>
             </div>
+            <?php echo renderBankAccountSelect($pdo, [
+                'name'        => 'bank_account_id',
+                'id'          => 'editExpBank',
+                'label'       => 'Paid From',
+                'required'    => false,
+                'class'       => 'form-input w-full',
+                'label_class' => 'text-[10px] font-black text-slate-400 uppercase tracking-widest px-1',
+            ]); ?>
             <div class="space-y-2">
                 <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Notes</label>
                 <textarea name="notes" id="editExpNotes" rows="2" class="form-input w-full resize-none"></textarea>
@@ -461,6 +482,8 @@ function openEditModal(id) {
     document.getElementById('editExpDate').value    = d.expense_date;
     document.getElementById('editExpProp').value    = d.property_id;
     document.getElementById('editExpNotes').value   = d.notes;
+    const bank = document.getElementById('editExpBank');
+    if (bank) bank.value = d.bank_account_id || '';
     openModal('editExpenseModal');
 }
 

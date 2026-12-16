@@ -577,7 +577,7 @@ function glReconciliation(PDO $pdo): array {
         $c->execute([$from]);
         $p = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM transactions
                             WHERE status = 'Paid' AND amount > 0 AND DATE(COALESCE(transaction_date, created_at)) >= ?
-                              AND NOT (invoice_id IS NULL AND transaction_type LIKE '%Token%')");
+                              AND NOT (invoice_id IS NULL AND COALESCE(transaction_type, '') LIKE '%Token%')");
         $p->execute([$from]);
         $out['billing_ar'] = round((float)$c->fetchColumn() - (float)$p->fetchColumn(), 2);
         $out['difference'] = round($out['ledger_ar'] - $out['billing_ar'], 2);

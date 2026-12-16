@@ -86,6 +86,7 @@ if ($user_role === 'tenant') {
     $addSubLink($finSubs, 'bank_accounts.php',    'Collection Accounts',     'bank_accounts');
     $addSubLink($finSubs, 'journals.php',         'Journal Entries',         'journals');
     $addSubLink($finSubs, 'accounts.php',         'Chart of Accounts',       'accounts');
+    $addSubLink($finSubs, 'reconciliations.php',  'Reconciliations',         'reconciliations');
     $addSubLink($finSubs, 'reports.php',          'Reports & Analytics',     'reports');
     if ($finSubs) {
         $nav_sections[] = ['title' => 'Finance', 'links' => [[

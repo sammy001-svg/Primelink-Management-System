@@ -226,6 +226,7 @@ $glBalance = abs($glRecon['difference']) < 0.01;
     <div class="px-6 py-3 text-[12px] text-orange-600 dark:text-orange-400 bg-orange-50/60 dark:bg-orange-900/10 border-t border-orange-100 dark:border-orange-900/30">
         The two receivable figures differ. Usually this is a manual journal posted to the receivable account, documents still waiting to post,
         or invoices marked paid without a receipt being recorded. Sync first; anything left is worth reviewing in Journal Entries.
+        <a href="reconciliations.php?tab=debtors" class="font-black underline ml-1">See the item-by-item debtors reconciliation →</a>
     </div>
     <?php endif; ?>
     <?php if ($glRun['errors']): ?>

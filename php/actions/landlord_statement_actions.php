@@ -27,7 +27,7 @@ if (!preg_match('/^[a-z_]+\.php(\?[^\s<>"\'\\\\]*)?$/i', $redirect)) $redirect =
 $action = $_POST['action'] ?? '';
 
 if ($action === 'save_remarks') {
-    $period  = scheduleMonth($_POST['period'] ?? '');
+    $period  = schedulePeriod($_POST['period'] ?? '')['code'];   // month, quarter or year
     $remarks = is_array($_POST['remarks'] ?? null) ? $_POST['remarks'] : [];
 
     try {

@@ -26,6 +26,7 @@ const PERM_MODULES = [
     'expenses'       => ['view', 'create', 'edit', 'delete'],
     'journals'       => ['view', 'create', 'edit'],
     'accounts'       => ['view', 'create', 'edit'],
+    'reconciliations'=> ['view', 'create', 'edit'],   // create = prepare drafts & bank entries; edit = complete / sign off
     'reports'        => ['view'],
     'landlords'      => ['view', 'create', 'edit', 'delete'],
     'hr'             => ['view', 'create', 'edit', 'delete'],
@@ -55,6 +56,7 @@ const PERM_MODULE_LABELS = [
     'expenses'       => 'Business Expenses',
     'journals'       => 'Journal Entries',
     'accounts'       => 'Chart of Accounts',
+    'reconciliations'=> 'Reconciliations',
     'reports'        => 'Reports & Analytics',
     'landlords'      => 'Landlords Registry',
     'hr'             => 'HR & Personnel',
@@ -68,7 +70,7 @@ const PERM_GROUPS = [
     'Overview'             => ['dashboard', 'command_center'],
     'Property Management'  => ['properties', 'tenants', 'leases', 'vacancies'],
     'Operations'           => ['maintenance', 'tokens', 'documents'],
-    'Finance'              => ['financials', 'invoices', 'bulk_invoices', 'late_penalties', 'payments', 'payouts', 'expenses', 'journals', 'accounts', 'reports'],
+    'Finance'              => ['financials', 'invoices', 'bulk_invoices', 'late_penalties', 'payments', 'payouts', 'expenses', 'journals', 'accounts', 'reconciliations', 'reports'],
     'Administration'       => ['landlords', 'hr', 'payroll', 'leave', 'announcements'],
 ];
 
@@ -99,6 +101,9 @@ const PERM_PAGE_MAP = [
     'journals.php'          => 'journals',
     'journal_entry.php'     => 'journals',
     'accounts.php'          => 'accounts',
+    'reconciliations.php'   => 'reconciliations',
+    'bank_reconciliation.php'     => 'reconciliations',
+    'creditor_reconciliation.php' => 'reconciliations',
     'reports.php'           => 'reports',
     'landlords.php'         => 'landlords',
     'hr.php'                => 'hr',

@@ -212,7 +212,7 @@ $advances = $stmt->fetchAll();
 // Built on every load: the tabs switch in the browser.
 require_once __DIR__ . '/includes/landlord_schedule.php';
 $stmtView   = ($_GET['stmt_view'] ?? 'monthly') === 'ledger' ? 'ledger' : 'monthly';
-$stmtMonth  = scheduleMonth($_GET['stmt_month'] ?? '');
+$stmtMonth  = schedulePeriod($_GET['stmt_month'] ?? '')['code'];   // month, quarter or year
 $stmtPeriod = (string)($_GET['stmt_period'] ?? 'this_year');
 if (!statementPeriodValid($stmtPeriod)) $stmtPeriod = 'this_year';
 $stmtFromIn = (string)($_GET['stmt_from'] ?? '');
@@ -666,7 +666,7 @@ include __DIR__ . '/includes/sidebar.php';
         <!-- Which statement, which period, downloads -->
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
-                <?php foreach (['monthly' => 'Monthly statement', 'ledger' => 'Account history'] as $vk => $vl): ?>
+                <?php foreach (['monthly' => 'Rent statement', 'ledger' => 'Account history'] as $vk => $vl): ?>
                 <a href="<?php echo htmlspecialchars($stmtTabUrl(['stmt_view' => $vk])); ?>"
                    class="px-4 py-2 rounded-lg text-xs font-black transition-all <?php echo $stmtView === $vk ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm' : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'; ?>">
                     <?php echo $vl; ?>
@@ -679,10 +679,8 @@ include __DIR__ . '/includes/sidebar.php';
                 <input type="hidden" name="id" value="<?php echo htmlspecialchars($landlordId); ?>">
                 <input type="hidden" name="tab" value="statement">
                 <input type="hidden" name="stmt_view" value="monthly">
-                <select name="stmt_month" class="field-input" style="width:auto;min-width:150px" onchange="this.form.submit()" aria-label="Month">
-                    <?php foreach (scheduleMonthOptions() as $mk => $ml): ?>
-                    <option value="<?php echo $mk; ?>" <?php echo $mk === $stmtMonth ? 'selected' : ''; ?>><?php echo $ml; ?></option>
-                    <?php endforeach; ?>
+                <select name="stmt_month" class="field-input" style="width:auto;min-width:190px" onchange="this.form.submit()" aria-label="Statement period: month, quarter or year">
+                    <?php echo schedulePeriodOptionsHtml($stmtMonth); ?>
                 </select>
                 <a href="<?php echo htmlspecialchars($stmtDlUrl('pdf')); ?>" class="btn-primary">Download PDF</a>
                 <a href="<?php echo htmlspecialchars($stmtDlUrl('xlsx')); ?>" class="btn-ghost">Download Excel</a>

@@ -220,8 +220,10 @@ function bankAccountLabelMasked(?array $account): string {
 }
 
 /**
- * Money received into each account, keyed by account id.
- * Opening balance plus every Paid transaction banked there.
+ * Each account's cash book in brief, keyed by account id: the opening
+ * balance, plus every Paid transaction banked there, less landlord
+ * remittances and expenses paid from it, plus or minus entries made straight
+ * to it (charges, interest, transfers).
  */
 function bankAccountBalances(PDO $pdo): array {
     $totals = [];
@@ -240,11 +242,31 @@ function bankAccountBalances(PDO $pdo): array {
             $totals[$r['id']] = [
                 'opening'  => (float)$r['opening_balance'],
                 'received' => (float)$r['received'],
+                'paid_out' => 0.0,
                 'balance'  => (float)$r['opening_balance'] + (float)$r['received'],
                 'payments' => (int)$r['payments'],
             ];
         }
     } catch (PDOException $e) {}
+
+    // Money out, and entries made straight to the cash book. Each source may
+    // not exist yet on an older install, so each is read on its own.
+    $out = [
+        "SELECT bank_account_id AS id, SUM(amount) AS v FROM landlord_payouts
+         WHERE bank_account_id IS NOT NULL AND (status IS NULL OR status = 'Completed') GROUP BY bank_account_id",
+        "SELECT bank_account_id AS id, SUM(amount) AS v FROM expenses WHERE bank_account_id IS NOT NULL GROUP BY bank_account_id",
+        "SELECT bank_account_id AS id, SUM(CASE WHEN direction = 'out' THEN amount ELSE -amount END) AS v
+         FROM bank_book_entries GROUP BY bank_account_id",
+    ];
+    foreach ($out as $sql) {
+        try {
+            foreach ($pdo->query($sql)->fetchAll() as $r) {
+                if (!isset($totals[$r['id']])) continue;
+                $totals[$r['id']]['paid_out'] += (float)$r['v'];
+                $totals[$r['id']]['balance']  -= (float)$r['v'];
+            }
+        } catch (PDOException $e) {}
+    }
     return $totals;
 }
 

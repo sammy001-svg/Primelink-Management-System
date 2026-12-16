@@ -21,6 +21,7 @@ $currency  = getSetting($pdo, 'currency_symbol', 'KSh');
 $pageTitle = 'Collection Accounts';
 $canEdit   = canDo($pdo, 'bank_accounts', 'edit');
 $canDelete = canDo($pdo, 'bank_accounts', 'delete');
+$canReconcile = canDo($pdo, 'reconciliations', 'view');
 
 $flash    = !empty($_GET['success']) ? urldecode((string)$_GET['success']) : '';
 $flashErr = !empty($_GET['error'])   ? urldecode((string)$_GET['error'])   : '';
@@ -241,8 +242,19 @@ include __DIR__ . '/includes/sidebar.php';
                     <?php if ($bal['opening'] > 0): ?>
                     <p class="text-[10px] text-slate-400">Opening <?php echo number_format($bal['opening']); ?></p>
                     <?php endif; ?>
+                    <?php if (abs($bal['paid_out'] ?? 0) >= 0.5): ?>
+                    <p class="text-[10px] text-slate-400" title="Remittances, expenses and bank entries (net)">Paid out <?php echo number_format($bal['paid_out']); ?></p>
+                    <?php endif; ?>
                 </div>
             </div>
+
+            <?php if ($canReconcile && !$archived): ?>
+            <a href="bank_reconciliation.php?account=<?php echo urlencode((string)$a['id']); ?>"
+               class="mt-3 flex items-center justify-center gap-2 w-full px-3 py-2 rounded-lg text-[10px] font-black uppercase transition-all bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400 hover:bg-green-600 hover:text-white">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                Reconcile to bank statement
+            </a>
+            <?php endif; ?>
 
             <?php if ($canEdit): ?>
             <div class="pt-4 mt-2 flex gap-2">

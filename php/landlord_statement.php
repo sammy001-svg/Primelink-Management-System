@@ -73,7 +73,8 @@ $url = fn(array $extra = []) => 'landlord_statement.php?' . http_build_query(arr
 // =========================================================
 $st = null;
 if ($view === 'monthly') {
-    $ym = scheduleMonth($_GET['month'] ?? '');
+    // A month (YYYY-MM), quarter (YYYY-Qn) or year (YYYY)
+    $ym = schedulePeriod($_GET['month'] ?? '')['code'];
 
     $preparedBy = '';
     if ($isStaff) {
@@ -191,7 +192,7 @@ include __DIR__ . '/includes/sidebar.php';
             <a href="<?php echo htmlspecialchars($url(['view' => 'monthly'])); ?>"
                class="px-4 py-2 rounded-lg text-xs font-bold transition-all"
                style="<?php echo $view === 'monthly' ? 'background:var(--surface);color:var(--text);box-shadow:var(--shadow-raised)' : 'color:var(--text-muted)'; ?>">
-                Monthly statement
+                Rent statement
             </a>
             <?php endif; ?>
             <a href="<?php echo htmlspecialchars($url(['view' => 'ledger'])); ?>"
@@ -206,10 +207,8 @@ include __DIR__ . '/includes/sidebar.php';
             <?php if ($isStaff && $landlordId): ?><input type="hidden" name="landlord_id" value="<?php echo sdEsc($landlordId); ?>"><?php endif; ?>
             <input type="hidden" name="view" value="monthly">
             <?php echo $propertyPicker; ?>
-            <select name="month" class="field-input" style="width:auto;min-width:150px" onchange="this.form.submit()" aria-label="Month">
-                <?php foreach (scheduleMonthOptions() as $k => $label): ?>
-                <option value="<?php echo sdEsc($k); ?>" <?php echo $k === $st['ym'] ? 'selected' : ''; ?>><?php echo sdEsc($label); ?></option>
-                <?php endforeach; ?>
+            <select name="month" class="field-input" style="width:auto;min-width:190px" onchange="this.form.submit()" aria-label="Statement period: month, quarter or year">
+                <?php echo schedulePeriodOptionsHtml($st['ym']); ?>
             </select>
             <a href="<?php echo htmlspecialchars($url(['view' => 'monthly', 'month' => $st['ym'], 'format' => 'pdf'])); ?>" class="btn-primary">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>

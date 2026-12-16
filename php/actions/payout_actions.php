@@ -4,11 +4,16 @@
  */
 
 require_once __DIR__ . '/../includes/auth.php';
-requireLogin(['admin', 'staff']);
+requireRole(['admin', 'staff']);   // requireLogin() takes no roles: it let any signed-in user post a payout
 
 require_once __DIR__ . '/../includes/audit.php';
 require_once __DIR__ . '/../includes/notify.php';
 require_once __DIR__ . '/../includes/settings.php';
+require_once __DIR__ . '/../includes/corrections.php';
+require_once __DIR__ . '/../includes/bank_accounts.php';
+
+// Before any transaction: a table change would commit it
+ensureColumn($pdo, 'landlord_payouts', 'bank_account_id', 'VARCHAR(36) NULL');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header("Location: ../payouts.php");
@@ -29,6 +34,9 @@ if ($action === 'process_payout') {
     $notes       = trim($_POST['notes']             ?? '');
     $periodMonth = (int)($_POST['period_month']     ?? date('m'));
     $periodYear  = (int)($_POST['period_year']      ?? date('Y'));
+    // The account it is paid from — puts it in that account's cash book for bank reconciliation
+    $paidFrom    = getBankAccount($pdo, (string)($_POST['bank_account_id'] ?? ''));
+    $bankId      = $paidFrom ? (string)$paidFrom['id'] : null;
 
     if (!$landlordId || $net <= 0) {
         header("Location: ../payouts.php?error=invalid");
@@ -54,13 +62,13 @@ if ($action === 'process_payout') {
             INSERT INTO landlord_payouts
                 (id, landlord_id, amount, fee_deducted, gross_amount,
                  maintenance_deduction, expense_deduction, advance_deduction,
-                 reference_code, status, payment_method, period_month, period_year)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Completed', ?, ?, ?)
+                 reference_code, status, payment_method, period_month, period_year, bank_account_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Completed', ?, ?, ?, ?)
         ");
         $stmt->execute([
             $id, $landlordId, $net, $feeDed, $gross,
             $maintDed, $expDed, $advDed,
-            $ref, $method, $periodMonth, $periodYear,
+            $ref, $method, $periodMonth, $periodYear, $bankId,
         ]);
 
         // Mark advances as deducted

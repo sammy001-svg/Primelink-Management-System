@@ -16,6 +16,10 @@ require_once __DIR__ . '/includes/auth.php';
 requireRole(['admin', 'staff']);
 
 require_once __DIR__ . '/includes/settings.php';
+require_once __DIR__ . '/includes/corrections.php';
+require_once __DIR__ . '/includes/bank_accounts.php';
+ensureBankAccountSchema($pdo);
+ensureColumn($pdo, 'landlord_payouts', 'bank_account_id', 'VARCHAR(36) NULL');   // the account it was paid from
 
 $pageTitle = "Payout Calculator";
 $currency  = getSetting($pdo, 'currency_symbol', 'KSh');
@@ -398,13 +402,33 @@ include __DIR__ . '/includes/sidebar.php';
 
             <div class="space-y-2">
                 <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Payment Method</label>
-                <select name="method" class="form-input w-full">
+                <select name="method" class="form-input w-full" onchange="plPickPaidFrom(this.value)">
                     <option value="Bank Transfer">Bank Transfer</option>
                     <option value="M-Pesa">M-Pesa</option>
                     <option value="Cheque">Cheque</option>
                     <option value="Cash">Cash</option>
                 </select>
             </div>
+
+            <!-- Which of our accounts the remittance leaves from: it appears in that account's cash book for bank reconciliation -->
+            <?php echo renderBankAccountSelect($pdo, [
+                'name'        => 'bank_account_id',
+                'id'          => 'pModalBank',
+                'label'       => 'Paid From',
+                'method'      => 'Bank Transfer',
+                'required'    => false,
+                'class'       => 'form-input w-full',
+                'label_class' => 'text-[10px] font-black text-slate-400 uppercase tracking-widest px-1',
+            ]); ?>
+            <script>
+            function plPickPaidFrom(method) {
+                var b = document.getElementById('pModalBank');
+                if (!b) return;
+                for (var i = 0; i < b.options.length; i++) {
+                    if (b.options[i].getAttribute('data-method') === method) { b.value = b.options[i].value; return; }
+                }
+            }
+            </script>
 
             <div class="space-y-2">
                 <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Notes (optional)</label>

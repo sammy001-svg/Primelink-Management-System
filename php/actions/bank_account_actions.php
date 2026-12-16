@@ -176,6 +176,24 @@ if ($action === 'delete_account') {
         ));
     }
 
+    // Money paid out of it, bank entries and reconciliations are history too
+    foreach ([
+        "SELECT COUNT(*) FROM landlord_payouts WHERE bank_account_id = ?",
+        "SELECT COUNT(*) FROM expenses WHERE bank_account_id = ?",
+        "SELECT COUNT(*) FROM bank_book_entries WHERE bank_account_id = ? OR counter_account_id = ?",
+        "SELECT COUNT(*) FROM reconciliations WHERE rec_type = 'bank' AND subject_id = ?",
+    ] as $sql) {
+        try {
+            $st = $pdo->prepare($sql);
+            $st->execute(array_fill(0, substr_count($sql, '?'), $id));
+            if ((int)$st->fetchColumn() > 0) {
+                $fail($account['name'] . ' has payments out, bank entries or reconciliations recorded against it and cannot be deleted. Archive it instead.');
+            }
+        } catch (PDOException $e) {
+            // Table or column not there yet: nothing recorded against it
+        }
+    }
+
     $pdo->prepare("DELETE FROM bank_accounts WHERE id = ?")->execute([$id]);
     logAction($pdo, 'bank_account_deleted', 'Financials', $id, (string)$account['name']);
 

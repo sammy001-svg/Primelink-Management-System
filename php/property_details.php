@@ -750,7 +750,7 @@ $tabs = [
             </p>
             <?php if (!empty($property['landlord_id'])): ?>
             <a href="landlord_statement.php?<?php echo htmlspecialchars(http_build_query(['property_id' => $propertyId, 'view' => 'monthly'])); ?>"
-               class="btn-ghost">Monthly statement (PDF / Excel) →</a>
+               class="btn-ghost">Rent statement — monthly, quarterly, annual (PDF / Excel) →</a>
             <?php endif; ?>
         </div>
         <?php echo statementToolbar([

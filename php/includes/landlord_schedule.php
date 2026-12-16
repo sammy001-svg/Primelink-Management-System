@@ -71,6 +71,103 @@ function scheduleMonthOptions(int $back = 24): array {
 }
 
 /**
+ * A statement period from its code: 'YYYY-MM' (a month), 'YYYY-Qn' (a
+ * quarter) or 'YYYY' (a year). The statement picker's 'm:' / 'q:' / 'y:'
+ * forms are accepted too. Anything else is the current month.
+ *
+ * @return array{code:string, kind:string, unit:string, start:string, end:string,
+ *               label:string, short:string, prev:string}
+ *   code   what is stored against remarks and put in links (fits CHAR(7))
+ *   kind   month | quarter | year;  unit  Month | Quarter | Year
+ *   label  "August 2026" · "Q3 2026 (Jul – Sep)" · "Year 2026"
+ *   short  "August 2026" · "Q3 2026" · "Year 2026"  (file and sheet names)
+ *   prev   the period before, for "brought forward from …"
+ */
+function schedulePeriod(?string $code): array {
+    $code = trim((string)$code);
+    if (preg_match('/^[mqy]:(.+)$/', $code, $m)) $code = $m[1];
+
+    if (preg_match('/^(\d{4})-Q([1-4])$/', $code, $m)) {
+        $y = (int)$m[1];
+        $q = (int)$m[2];
+        $start     = sprintf('%04d-%02d-01', $y, ($q - 1) * 3 + 1);
+        [$py, $pq] = $q === 1 ? [$y - 1, 4] : [$y, $q - 1];
+        return [
+            'code'  => sprintf('%04d-Q%d', $y, $q),
+            'kind'  => 'quarter',
+            'unit'  => 'Quarter',
+            'start' => $start,
+            'end'   => date('Y-m-t', strtotime(sprintf('%04d-%02d-01', $y, $q * 3))),
+            'label' => statementQuarterLabel($y, $q),
+            'short' => "Q{$q} {$y}",
+            'prev'  => "Q{$pq} {$py}",
+        ];
+    }
+
+    if (preg_match('/^(\d{4})$/', $code, $m) && (int)$m[1] >= 1990 && (int)$m[1] <= 2100) {
+        $y = (int)$m[1];
+        return [
+            'code'  => (string)$y,
+            'kind'  => 'year',
+            'unit'  => 'Year',
+            'start' => "{$y}-01-01",
+            'end'   => "{$y}-12-31",
+            'label' => "Year {$y}",
+            'short' => "Year {$y}",
+            'prev'  => (string)($y - 1),
+        ];
+    }
+
+    $ym    = scheduleMonth($code);
+    $start = $ym . '-01';
+    return [
+        'code'  => $ym,
+        'kind'  => 'month',
+        'unit'  => 'Month',
+        'start' => $start,
+        'end'   => date('Y-m-t', strtotime($start)),
+        'label' => date('F Y', strtotime($start)),
+        'short' => date('F Y', strtotime($start)),
+        'prev'  => date('F Y', strtotime($start . ' -1 month')),
+    ];
+}
+
+/**
+ * The periods offered for the rent statement, grouped for <optgroup>s:
+ * ['Monthly' => ['2026-08' => 'August 2026', …], 'Quarterly' => ['2026-Q3' => …], 'Annually' => ['2026' => 'Year 2026', …]]
+ */
+function schedulePeriodGroups(): array {
+    $out = [];
+    foreach (statementPeriodGroups() as $group => $opts) {
+        if ($group === 'Other') continue;
+        foreach ($opts as $k => $label) $out[$group][substr((string)$k, 2)] = $label;
+    }
+    return $out;
+}
+
+/** <option>s for the rent statement's period picker, the chosen one selected even if it is older than the list. */
+function schedulePeriodOptionsHtml(string $current): string {
+    $e      = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
+    $groups = schedulePeriodGroups();
+    $listed = false;
+    foreach ($groups as $opts) if (array_key_exists($current, $opts)) $listed = true;
+
+    $html = '';
+    if (!$listed) {
+        $p     = schedulePeriod($current);
+        $html .= '<option value="' . $e($p['code']) . '" selected>' . $e($p['label']) . '</option>';
+    }
+    foreach ($groups as $group => $opts) {
+        $html .= '<optgroup label="' . $e($group) . '">';
+        foreach ($opts as $k => $label) {
+            $html .= '<option value="' . $e($k) . '"' . ((string)$k === $current ? ' selected' : '') . '>' . $e($label) . '</option>';
+        }
+        $html .= '</optgroup>';
+    }
+    return $html;
+}
+
+/**
  * The statement's columns, left to right. Money columns are keyed
  * "group.category": bf (balance brought forward), chg (charged this month),
  * paid, cf (balance carried forward).
@@ -96,8 +193,10 @@ function scheduleColumns(): array {
     return $cols;
 }
 
-function scheduleGroups(): array {
-    return ['bf' => 'Balance B/F', 'chg' => 'Charged this month', 'paid' => 'Paid this month', 'cf' => 'Balance C/F'];
+/** Column-group captions; the middle two name the period ("Charged this quarter"). */
+function scheduleGroups(string $kind = 'month'): array {
+    $in = in_array($kind, ['month', 'quarter', 'year'], true) ? $kind : 'month';
+    return ['bf' => 'Balance B/F', 'chg' => 'Charged this ' . $in, 'paid' => 'Paid this ' . $in, 'cf' => 'Balance C/F'];
 }
 
 /** A row's (or a total's) value for a column. */
@@ -128,18 +227,19 @@ function scheduleFirstName(string $name): string {
    ═══════════════════════════════════════════════════════════════════════ */
 
 /**
- * Everything on a landlord's statement for one month.
+ * Everything on a landlord's rent statement for one month, quarter or year.
  * Returns null when the landlord (or the chosen property of theirs) does not exist.
  *
  * @param string|null $propertyId one of the landlord's properties, or null for all
- * @param string      $ym         'YYYY-MM'
+ * @param string      $code       'YYYY-MM', 'YYYY-Qn' or 'YYYY' (see schedulePeriod)
  */
-function landlordMonthlyStatement(PDO $pdo, string $landlordId, ?string $propertyId, string $ym, string $preparedBy = ''): ?array {
+function landlordMonthlyStatement(PDO $pdo, string $landlordId, ?string $propertyId, string $code, string $preparedBy = ''): ?array {
     ensureStatementRemarksSchema($pdo);
 
-    $ym    = scheduleMonth($ym);
-    $start = $ym . '-01';
-    $end   = date('Y-m-t', strtotime($start));
+    $period = schedulePeriod($code);
+    $ym     = $period['code'];
+    $start  = $period['start'];
+    $end    = $period['end'];
 
     $ls = $pdo->prepare("SELECT * FROM landlords WHERE id = ?");
     $ls->execute([$landlordId]);
@@ -188,9 +288,11 @@ function landlordMonthlyStatement(PDO $pdo, string $landlordId, ?string $propert
 
     return [
         'ym'            => $ym,
+        'period'        => $period,
         'start'         => $start,
         'end'           => $end,
-        'month'         => date('F Y', strtotime($start)),
+        'month'         => $period['label'],
+        'short'         => $period['short'],
         'company'       => $company,
         'landlord'      => $landlord,
         'landlord_name' => stmtOneLine($landlord['full_name'] ?? ''),
@@ -202,8 +304,8 @@ function landlordMonthlyStatement(PDO $pdo, string $landlordId, ?string $propert
         'printed'       => date('d/m/Y H:i'),
         'sections'      => $sections,
         'grand'         => count($sections) > 1 ? scheduleTotals($allRows) : null,
-        'summary'       => scheduleSummary($ledger, $ym, $propertyOnly),
-        'notes'         => scheduleNotes($ledger, $company, $propertyOnly),
+        'summary'       => scheduleSummary($ledger, $period, $propertyOnly),
+        'notes'         => scheduleNotes($ledger, $company, $propertyOnly, $period['kind']),
         'ledger'        => $ledger,
         'property_only' => $propertyOnly,
         'property_id'   => $propertyId,
@@ -448,13 +550,13 @@ function scheduleTotals(array $rows): array {
  *   each line: label, amount (signed; deductions negative), style
  *   (plain | subtotal | total)
  */
-function scheduleSummary(array $ledger, string $ym, bool $propertyOnly): array {
+function scheduleSummary(array $ledger, array $period, bool $propertyOnly): array {
     $t      = $ledger['totals'];
     $c      = $ledger['cats'];
     $fee    = $ledger['fee'];
     $policy = $ledger['policy'];
-    $month  = date('F Y', strtotime($ym . '-01'));
-    $prev   = date('F Y', strtotime($ym . '-01 -1 month'));
+    $month  = $period['short'];
+    $prev   = $period['prev'];
     $rows   = $ledger['rows'];
 
     $units = function (string $kind) use ($rows): array {
@@ -519,9 +621,10 @@ function scheduleSummary(array $ledger, string $ym, bool $propertyOnly): array {
 }
 
 /** The small print under the remittance. */
-function scheduleNotes(array $ledger, array $company, bool $propertyOnly): array {
+function scheduleNotes(array $ledger, array $company, bool $propertyOnly, string $kind = 'month'): array {
     $policy = $ledger['policy'];
     $cur    = $company['currency'];
+    $unit   = in_array($kind, ['month', 'quarter', 'year'], true) ? $kind : 'month';
 
     $notes   = [];
     $notes[] = 'Commission: ' . $ledger['fee']['label'] . '. Electricity, water and service charges are passed on in full, without commission.';
@@ -532,10 +635,10 @@ function scheduleNotes(array $ledger, array $company, bool $propertyOnly): array
         $notes[] = 'Tenant deposits collected are passed on to the landlord.';
     } else {
         $notes[] = 'Tenant deposits are held in trust by ' . $company['name'] . '.'
-                 . ($ledger['deposits_held'] > 0.009 ? ' Received this month: ' . $cur . ' ' . number_format($ledger['deposits_held'], 2) . '.' : '');
+                 . ($ledger['deposits_held'] > 0.009 ? ' Received this ' . $unit . ': ' . $cur . ' ' . number_format($ledger['deposits_held'], 2) . '.' : '');
     }
     $notes[] = 'Service & other: garbage, Wi-Fi, service charge, penalties and other charges.';
-    $notes[] = 'Balance B/F and C/F are what each tenant owed at the start and end of the month; figures in brackets are credits (paid in advance).';
+    $notes[] = 'Balance B/F and C/F are what each tenant owed at the start and end of the ' . $unit . '; figures in brackets are credits (paid in advance).';
     if ($propertyOnly) {
         $notes[] = 'This statement covers one property. Advances and remittances appear on the full landlord statement.';
     }
@@ -561,7 +664,7 @@ function scheduleRemarks(PDO $pdo, array $keys, string $ym): array {
 /** Save the remarks typed on a statement. An emptied box removes its remark. */
 function saveScheduleRemarks(PDO $pdo, array $remarks, string $ym, ?string $userId): int {
     ensureStatementRemarksSchema($pdo);
-    $ym  = scheduleMonth($ym);
+    $ym  = schedulePeriod($ym)['code'];
     $up  = $pdo->prepare("
         INSERT INTO landlord_statement_remarks (row_key, period, remark, updated_by)
         VALUES (?, ?, ?, ?)
@@ -661,7 +764,7 @@ CSS;
 function renderLandlordSchedule(array $st, array $opt = []): string {
     $edit   = !empty($opt['editable']);
     $cols   = scheduleColumns();
-    $groups = scheduleGroups();
+    $groups = scheduleGroups($st['period']['kind'] ?? 'month');
     $co     = $st['company'];
     $e      = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 
@@ -703,7 +806,7 @@ function renderLandlordSchedule(array $st, array $opt = []): string {
         </tr>
         <tr>
             <th>Area</th><td><?php echo $e($st['area']); ?></td>
-            <th>Month</th><td><?php echo $e($st['month']); ?></td>
+            <th><?php echo $e($st['period']['unit'] ?? 'Month'); ?></th><td><?php echo $e($st['month']); ?></td>
             <th>Prepared by</th><td><?php echo $e($st['prepared_by']); ?></td>
             <th>Printed</th><td><?php echo $e($st['printed']); ?></td>
         </tr>
@@ -808,7 +911,7 @@ function renderLandlordSchedule(array $st, array $opt = []): string {
 function scheduleFileName(array $st, string $ext): string {
     $name = preg_replace('/[^A-Za-z0-9 _.-]+/', '', $st['landlord_name']) ?: 'Landlord';
     $plot = count($st['sections']) === 1 ? ' ' . preg_replace('/[^A-Za-z0-9 _.-]+/', '', $st['sections'][0]['title']) : '';
-    return trim(preg_replace('/\s+/', ' ', $name . $plot . ' Statement ' . $st['month'])) . '.' . $ext;
+    return trim(preg_replace('/\s+/', ' ', $name . $plot . ' Statement ' . ($st['short'] ?? $st['month']))) . '.' . $ext;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -833,7 +936,7 @@ function exportLandlordScheduleXlsx(array $st): void {
     $book          = new XlsxWriter();
     $book->title   = 'Landlord Statement — ' . $st['landlord_name'] . ' — ' . $st['month'];
     $book->creator = $co['name'];
-    $sh            = $book->addSheet($st['month']);
+    $sh            = $book->addSheet($st['short'] ?? $st['month']);
     $sh->setup['footer']    = $co['name'] . ' · Landlord statement · ' . $st['landlord_name'] . ' · ' . $st['month'];
     $sh->setup['paper']     = 9;
     $sh->setup['landscape'] = true;
@@ -872,7 +975,7 @@ function exportLandlordScheduleXlsx(array $st): void {
     // ── Landlord & plot details ───────────────────────────────────────
     $info = [
         5 => [['Landlord', $st['landlord_name']], ['Landlord code', $st['landlord_code']], ['Plot name', $st['plot_name']], ['Plot no.', $st['plot_no']]],
-        6 => [['Area', $st['area']], ['Month', $st['month']], ['Prepared by', $st['prepared_by']], ['Printed', $st['printed']]],
+        6 => [['Area', $st['area']], [$st['period']['unit'] ?? 'Month', $st['month']], ['Prepared by', $st['prepared_by']], ['Printed', $st['printed']]],
     ];
     $starts = [1, 8, 15, 21];
     foreach ($info as $row => $items) {
@@ -917,7 +1020,7 @@ function exportLandlordScheduleXlsx(array $st): void {
             $j = $i;
             while ($j + 1 < $nCols && ($cols[$j + 1]['group'] ?? '') === $g) $j++;
             $style = ['bold' => true, 'size' => 8.5, 'align' => 'center', 'fill' => $fills[$g]] + $grid;
-            $sh->set($h1, $i + 1, mb_strtoupper(scheduleGroups()[$g]), $style);
+            $sh->set($h1, $i + 1, mb_strtoupper(scheduleGroups($st['period']['kind'] ?? 'month')[$g]), $style);
             $sh->merge($h1, $i + 1, $h1, $j + 1, $style);
             for ($k = $i; $k <= $j; $k++) {
                 $sh->set($h2, $k + 1, $cols[$k]['label'], ['bold' => true, 'size' => 8.5, 'align' => 'center', 'wrap' => true, 'fill' => $fills[$g]] + $grid);
@@ -1226,7 +1329,7 @@ final class ScheduleStatementPdf {
         // Details grid: two rows of four
         $items = [
             [['Landlord', $this->st['landlord_name']], ['Landlord code', $this->st['landlord_code']], ['Plot name', $this->st['plot_name']], ['Plot no.', $this->st['plot_no']]],
-            [['Area', $this->st['area']], ['Month', $this->st['month']], ['Prepared by', $this->st['prepared_by']], ['Printed', $this->st['printed']]],
+            [['Area', $this->st['area']], [$this->st['period']['unit'] ?? 'Month', $this->st['month']], ['Prepared by', $this->st['prepared_by']], ['Printed', $this->st['printed']]],
         ];
         $cw = ($right - $this->M) / 4;
         $ch = 21;
@@ -1292,7 +1395,7 @@ final class ScheduleStatementPdf {
         $h2   = round($f * 2.2, 2);
         $cols = $this->cols;
         $n    = count($cols);
-        $groups = scheduleGroups();
+        $groups = scheduleGroups($this->st['period']['kind'] ?? 'month');
 
         $i = 0;
         while ($i < $n) {
