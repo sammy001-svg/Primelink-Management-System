@@ -91,7 +91,7 @@ $docNo    = docNumber(DOC_RECEIPT, $txn['id'], $revision);
     <?php echo renderCorrectionWatermark($txn); ?>
 
     <?php if ($revision > 0): ?>
-    <div class="max-w-2xl w-full mb-4"><?php echo renderCorrectionBanner($txn, DOC_RECEIPT); ?></div>
+    <div class="max-w-2xl w-full mb-4"><?php if (($txn['status'] ?? '') === 'Reversed'): ?><div style="border:2px solid #991b1b;background:#fef2f2;border-radius:1rem;padding:1rem 1.25rem;color:#7f1d1d;font-size:12px;-webkit-print-color-adjust:exact;print-color-adjust:exact;"><strong style="display:inline-block;background:#991b1b;color:#fff;font-size:10px;letter-spacing:.14em;text-transform:uppercase;padding:.3rem .65rem;border-radius:.45rem;margin-bottom:6px;">&#10005; Cancelled receipt</strong><br>This receipt was cancelled and does not count as money received.<?php echo !empty($txn['reversal_reason']) ? ' Reason: ' . htmlspecialchars((string)$txn['reversal_reason']) . '.' : ''; ?></div><?php else: ?><?php echo renderCorrectionBanner($txn, DOC_RECEIPT); ?><?php endif; ?></div>
     <?php endif; ?>
 
     <div class="max-w-2xl w-full bg-white rounded-3xl shadow-2xl overflow-hidden receipt-card relative z-[2]">

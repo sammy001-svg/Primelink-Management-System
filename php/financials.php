@@ -575,9 +575,9 @@ if ($role === 'landlord') {
                         <td class="p-6">
                             <span class="px-3 py-1 <?php 
                                 echo $tr['status'] == 'Paid' ? 'bg-green-500/10 text-green-500' : 
-                                    ($tr['status'] == 'Pending' ? 'bg-blue-500/10 text-blue-500' : 'bg-orange-500/10 text-orange-500'); 
+                                    ($tr['status'] == 'Pending' ? 'bg-blue-500/10 text-blue-500' : ($tr['status'] == 'Reversed' ? 'bg-red-500/10 text-red-600' : 'bg-orange-500/10 text-orange-500')); 
                             ?> rounded-full text-[10px] font-black uppercase tracking-widest">
-                                <?php echo htmlspecialchars($tr['status']); ?>
+                                <?php echo htmlspecialchars($tr['status'] === 'Reversed' ? 'Cancelled' : $tr['status']); ?>
                             </span>
                         </td>
                         <td class="p-6 text-right">
@@ -585,6 +585,11 @@ if ($role === 'landlord') {
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>
                                 View
                             </a>
+                            <?php if ($role !== 'tenant' && $role !== 'landlord' && !empty($tr['tenant_id'])): ?>
+                            <a href="corrections_register.php?find=<?php echo urlencode(docNumber(DOC_RECEIPT, (string)$tr['id'], (int)($tr['revision_no'] ?? 0))); ?>&correct=<?php echo urlencode((string)$tr['id']); ?>"
+                               title="Fix the details, re-allocate, move to another tenant or cancel"
+                               class="inline-flex items-center gap-2 px-3 py-1.5 ml-1 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all" style="background:rgba(5,150,105,.08);color:#047857">Correct</a>
+                            <?php endif; ?>
                         </td>
                     </tr>
                     <?php endforeach; ?>

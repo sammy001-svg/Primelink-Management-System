@@ -296,13 +296,31 @@ function recordRevision(
             $tenantNotified ? 1 : 0,
             $tenantNotified ? date('Y-m-d H:i:s') : null,
             $_SESSION['user_id']   ?? null,
-            $_SESSION['full_name'] ?? ($_SESSION['email'] ?? 'System'),
+            correctionActorName($pdo),
             $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? null,
         ]);
     } catch (PDOException $e) {
         // Revision logging must never abort the correction itself
     }
     return $revId;
+}
+
+/**
+ * Who is making the correction, for the register. The session holds only the
+ * user id, so the name is read from the profile.
+ */
+function correctionActorName(PDO $pdo): string {
+    if (!empty($_SESSION['full_name'])) return (string)$_SESSION['full_name'];
+    static $name = null;
+    if ($name !== null) return $name;
+    try {
+        $st = $pdo->prepare("SELECT COALESCE(NULLIF(p.full_name, ''), u.email) FROM users u LEFT JOIN profiles p ON p.id = u.id WHERE u.id = ?");
+        $st->execute([$_SESSION['user_id'] ?? '']);
+        $name = (string)($st->fetchColumn() ?: 'System');
+    } catch (PDOException $e) {
+        $name = 'System';
+    }
+    return $name;
 }
 
 /** Full revision history for a document, oldest first. */

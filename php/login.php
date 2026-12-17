@@ -43,6 +43,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             session_regenerate_id(true);   // a fresh session id for the signed-in user
             $_SESSION['user_id'] = $user['id'];
             $_SESSION['role']    = $user['role'];
+            // Who is signed in, for the audit log and every "recorded by"
+            $nm = $pdo->prepare("SELECT full_name FROM profiles WHERE id = ?");
+            $nm->execute([$user['id']]);
+            $_SESSION['full_name'] = trim((string)$nm->fetchColumn()) ?: (string)$user['email'];
+            $_SESSION['email']     = (string)$user['email'];
             header("Location: dashboard.php");
             exit();
         } else {

@@ -174,8 +174,8 @@ include __DIR__ . '/includes/sidebar.php';
                         <?php echo $currency; ?> <?php echo number_format($tx['amount']); ?>
                     </td>
                     <td>
-                        <span class="badge badge-<?php echo $tx['status'] === 'Paid' ? 'green' : ($tx['status'] === 'Overdue' ? 'red' : 'orange'); ?>">
-                            <?php echo $tx['status']; ?>
+                        <span class="badge badge-<?php echo $tx['status'] === 'Paid' ? 'green' : (in_array($tx['status'], ['Overdue', 'Reversed'], true) ? 'red' : 'orange'); ?>">
+                            <?php echo htmlspecialchars($tx['status'] === 'Reversed' ? 'Cancelled' : (string)$tx['status']); ?>
                         </span>
                     </td>
                     <td class="text-right">

@@ -3,21 +3,50 @@
  * Financial Reports & Analytics
  * Primelink Management System — Phase 7B
  *
- * Tabs: Overview · Occupancy · Overdue Aging · Property Performance · Rent Roll
+ * Tabs: Overview · Occupancy · Overdue Aging · Property Performance · Rent Roll · Expenses
+ *
+ * Money figures follow the period chosen: a month, a quarter, a year or a
+ * custom range (?period=m:2026-12 | q:2026-Q4 | y:2026 | custom&from=&to=).
+ * The overview carries a statement of income and expenditure for the period,
+ * to print or download (&export=ie).
  */
 
 require_once __DIR__ . '/includes/auth.php';
 requireRole(['admin', 'staff']);
 require_once __DIR__ . '/includes/settings.php';
+require_once __DIR__ . '/includes/statement.php';   // period choices shared with the statements
 
 $pageTitle = "Reports & Analytics";
 $user      = getCurrentUser($pdo);
 $currency  = getSetting($pdo, 'currency_symbol', 'KSh');
 
 $tab              = $_GET['tab']         ?? 'overview';
-$selectedMonth    = str_pad($_GET['month']       ?? date('m'), 2, '0', STR_PAD_LEFT);
-$selectedYear     = (int)($_GET['year']          ?? date('Y'));
 $selectedProperty = $_GET['property_id'] ?? 'all';
+
+// ── The period: a month, quarter, year or custom range ────────────
+$period = (string)($_GET['period'] ?? '');
+if (!statementPeriodValid($period)) {
+    // Older links name a month and a year
+    $period = (isset($_GET['month'], $_GET['year']) && (int)$_GET['month'] >= 1 && (int)$_GET['month'] <= 12)
+        ? sprintf('m:%04d-%02d', (int)$_GET['year'], (int)$_GET['month'])
+        : 'm:' . date('Y-m');
+}
+$customFrom = $period === 'custom' ? stmtValidDate($_GET['from'] ?? null) : null;
+$customTo   = $period === 'custom' ? stmtValidDate($_GET['to'] ?? null) : null;
+[$pFrom, $pTo, $periodLabel] = statementPeriod($period, $customFrom, $customTo);
+$pFrom         = $pFrom ?: '2000-01-01';
+$selectedYear  = (int)substr($pTo, 0, 4);            // year to date runs to the end of the period
+$yearStart     = $selectedYear . '-01-01';
+$selectedMonth = substr($pTo, 5, 2);
+$periodQuery   = http_build_query(array_filter(['period' => $period, 'from' => $customFrom, 'to' => $customTo]));
+
+// Months to chart: those in the period, or the six up to a single month
+$trendMonths = [];
+$startTs = strtotime(substr($pFrom, 0, 7) . '-01');
+$endTs   = strtotime(substr($pTo, 0, 7) . '-01');
+if ($startTs === $endTs || $period === 'all') $startTs = strtotime('-5 months', $endTs);
+for ($t = $startTs; $t <= $endTs && count($trendMonths) < 24; $t = strtotime('+1 month', $t)) $trendMonths[] = $t;
+if (count($trendMonths) > 12) $trendMonths = array_slice($trendMonths, -12);
 
 $properties = $pdo->query("SELECT id, title FROM properties ORDER BY title")->fetchAll();
 
@@ -55,7 +84,7 @@ $collectionRate = 0; $invoicedTotal = 0;
 
 if ($tab === 'overview') {
     $pFilter = $selectedProperty !== 'all' ? " AND lease_id IN (SELECT id FROM leases WHERE property_id = ?)" : '';
-    $incParams = [$selectedMonth, $selectedYear];
+    $incParams = [$pFrom, $pTo];
     if ($selectedProperty !== 'all') $incParams[] = $selectedProperty;
 
     $incStmt = $pdo->prepare("
@@ -63,7 +92,7 @@ if ($tab === 'overview') {
             SUM(CASE WHEN transaction_type='Rent' AND status='Paid' THEN amount ELSE 0 END) as rent_income,
             SUM(CASE WHEN transaction_type!='Rent' AND status='Paid' THEN amount ELSE 0 END) as other_income
         FROM transactions
-        WHERE DATE_FORMAT(transaction_date,'%m')=? AND DATE_FORMAT(transaction_date,'%Y')=?
+        WHERE transaction_date BETWEEN ? AND ?
         $pFilter");
     $incStmt->execute($incParams);
     $inc = $incStmt->fetch();
@@ -71,16 +100,16 @@ if ($tab === 'overview') {
     $otherIncome = (float)($inc['other_income'] ?? 0);
     $gross       = $rentIncome + $otherIncome;
 
-    $exParams = [$selectedMonth, $selectedYear];
+    $exParams = [$pFrom, $pTo];
     if ($selectedProperty !== 'all') $exParams[] = $selectedProperty;
     $exFilter = $selectedProperty !== 'all' ? " AND property_id = ?" : '';
-    $exStmt   = $pdo->prepare("SELECT SUM(amount) FROM expenses WHERE DATE_FORMAT(expense_date,'%m')=? AND DATE_FORMAT(expense_date,'%Y')=? $exFilter");
+    $exStmt   = $pdo->prepare("SELECT SUM(amount) FROM expenses WHERE expense_date BETWEEN ? AND ? $exFilter");
     $exStmt->execute($exParams);
     $expenseTotal = (float)($exStmt->fetchColumn() ?? 0);
 
     $invStmt = $pdo->prepare("
         SELECT SUM(amount) FROM invoices
-        WHERE DATE_FORMAT(created_at,'%m')=? AND DATE_FORMAT(created_at,'%Y')=?
+        WHERE status <> 'Cancelled' AND DATE(created_at) BETWEEN ? AND ?
         $pFilter");
     $invStmt->execute($incParams);
     $invoicedTotal = (float)($invStmt->fetchColumn() ?? 0);
@@ -90,20 +119,61 @@ if ($tab === 'overview') {
     $collectionMonths = [];
     $collectionRates  = [];
     $collectedByMonth = [];
-    for ($i = 5; $i >= 0; $i--) {
-        $m = date('m', strtotime("-$i months"));
-        $y = date('Y', strtotime("-$i months"));
-        $cStmt = $pdo->prepare("SELECT SUM(amount) FROM transactions WHERE status='Paid' AND DATE_FORMAT(transaction_date,'%m')=? AND DATE_FORMAT(transaction_date,'%Y')=?");
-        $cStmt->execute([$m, $y]);
+    $invoicedByMonth  = [];
+    $cStmt = $pdo->prepare("SELECT SUM(amount) FROM transactions WHERE status='Paid' AND transaction_date BETWEEN ? AND ?");
+    $iStmt = $pdo->prepare("SELECT SUM(amount) FROM invoices WHERE status <> 'Cancelled' AND DATE(created_at) BETWEEN ? AND ?");
+    foreach ($trendMonths as $t) {
+        $mFrom = date('Y-m-01', $t);
+        $mTo   = date('Y-m-t', $t);
+        $cStmt->execute([$mFrom, $mTo]);
         $collected = (float)$cStmt->fetchColumn();
-
-        $iStmt = $pdo->prepare("SELECT SUM(amount) FROM invoices WHERE DATE_FORMAT(created_at,'%m')=? AND DATE_FORMAT(created_at,'%Y')=?");
-        $iStmt->execute([$m, $y]);
+        $iStmt->execute([$mFrom, $mTo]);
         $invoiced = (float)$iStmt->fetchColumn();
 
-        $collectionMonths[]  = date('M Y', strtotime("-$i months"));
+        $collectionMonths[]  = date('M Y', $t);
         $collectedByMonth[]  = $collected;
+        $invoicedByMonth[]   = $invoiced;
         $collectionRates[]   = $invoiced > 0 ? round(($collected / $invoiced) * 100, 1) : 0;
+    }
+
+    // ── Statement of income and expenditure for the period ────────
+    $ieIncome = [];
+    $st = $pdo->prepare("SELECT COALESCE(NULLIF(transaction_type, ''), 'Other') AS k, SUM(amount) AS v FROM transactions
+                         WHERE status = 'Paid' AND transaction_date BETWEEN ? AND ? $pFilter GROUP BY k ORDER BY v DESC");
+    $st->execute($incParams);
+    foreach ($st->fetchAll() as $r) $ieIncome[$r['k']] = (float)$r['v'];
+    $ieExpense = [];
+    $st = $pdo->prepare("SELECT COALESCE(NULLIF(category, ''), 'Other') AS k, SUM(amount) AS v FROM expenses
+                         WHERE expense_date BETWEEN ? AND ? $exFilter GROUP BY k ORDER BY v DESC");
+    $st->execute($exParams);
+    foreach ($st->fetchAll() as $r) $ieExpense[$r['k']] = (float)$r['v'];
+
+    if (($_GET['export'] ?? '') === 'ie') {
+        require_once __DIR__ . '/includes/xlsx_writer.php';
+        $company = getSetting($pdo, 'company_name', 'Primelink Management System');
+        $propName = 'All properties';
+        foreach ($properties as $pp) if ($pp['id'] === $selectedProperty) $propName = $pp['title'];
+        $book = new XlsxWriter();
+        $book->title = 'Income and expenditure — ' . $periodLabel;
+        $sh = $book->addSheet('Income & expenditure');
+        $sh->width(1, 44); $sh->width(2, 18);
+        $sh->set(1, 1, $company, ['bold' => true, 'size' => 14]);
+        $sh->set(2, 1, 'STATEMENT OF INCOME AND EXPENDITURE', ['bold' => true, 'color' => '15803D']);
+        $sh->set(3, 1, $periodLabel . ' · ' . date('d M Y', strtotime($pFrom)) . ' to ' . date('d M Y', strtotime($pTo)) . ' · ' . $propName, ['size' => 9, 'color' => '4B5563']);
+        $r = 5;
+        $money = ['numfmt' => 'money', 'align' => 'right'];
+        $sh->set($r++, 1, 'INCOME (money received)', ['bold' => true, 'fill' => 'E5E7EB']);
+        foreach ($ieIncome as $k => $v) { $sh->set($r, 1, (string)$k); $sh->set($r++, 2, $v, $money); }
+        $sh->set($r, 1, 'Total income', ['bold' => true]); $sh->set($r++, 2, $gross, ['bold' => true] + $money);
+        $r++;
+        $sh->set($r++, 1, 'EXPENDITURE', ['bold' => true, 'fill' => 'E5E7EB']);
+        foreach ($ieExpense as $k => $v) { $sh->set($r, 1, (string)$k); $sh->set($r++, 2, $v, $money); }
+        $sh->set($r, 1, 'Total expenditure', ['bold' => true]); $sh->set($r++, 2, $expenseTotal, ['bold' => true] + $money);
+        $r++;
+        $sh->set($r, 1, 'NET INCOME', ['bold' => true, 'border' => ['top' => 'medium', 'bottom' => 'double'], 'border_color' => '374151']);
+        $sh->set($r, 2, $gross - $expenseTotal, ['bold' => true, 'border' => ['top' => 'medium', 'bottom' => 'double'], 'border_color' => '374151'] + $money);
+        $book->download('Income and expenditure ' . preg_replace('/[^A-Za-z0-9 _()-]+/', '', $periodLabel) . '.xlsx');
+        exit();
     }
 }
 
@@ -175,7 +245,7 @@ if ($tab === 'performance') {
                    JOIN leases l2 ON l2.tenant_id=t2.id AND l2.status='Active'
                    JOIN units u2 ON l2.unit_id=u2.id
                    WHERE u2.property_id=p.id AND tr.status='Paid'
-                     AND DATE_FORMAT(tr.transaction_date,'%m')=? AND DATE_FORMAT(tr.transaction_date,'%Y')=?
+                     AND tr.transaction_date BETWEEN ? AND ?
                ), 0) as mtd_income,
                COALESCE((
                    SELECT SUM(tr.amount)
@@ -184,13 +254,13 @@ if ($tab === 'performance') {
                    JOIN leases l2 ON l2.tenant_id=t2.id AND l2.status='Active'
                    JOIN units u2 ON l2.unit_id=u2.id
                    WHERE u2.property_id=p.id AND tr.status='Paid'
-                     AND YEAR(tr.transaction_date)=?
+                     AND tr.transaction_date BETWEEN ? AND ?
                ), 0) as ytd_income,
                COALESCE((
                    SELECT SUM(e.amount)
                    FROM expenses e
                    WHERE e.property_id=p.id
-                     AND DATE_FORMAT(e.expense_date,'%m')=? AND DATE_FORMAT(e.expense_date,'%Y')=?
+                     AND e.expense_date BETWEEN ? AND ?
                ), 0) as mtd_expenses,
                COALESCE((SELECT COUNT(*) FROM invoices i
                    JOIN tenants t3 ON i.tenant_id=t3.id
@@ -201,7 +271,7 @@ if ($tab === 'performance') {
         FROM properties p
         LEFT JOIN units u ON u.property_id=p.id
         GROUP BY p.id ORDER BY ytd_income DESC");
-    $perfStmt->execute([$selectedMonth, $selectedYear, $selectedYear, $selectedMonth, $selectedYear]);
+    $perfStmt->execute([$pFrom, $pTo, $yearStart, $pTo, $pFrom, $pTo]);
     $perfData = $perfStmt->fetchAll();
 }
 
@@ -215,29 +285,26 @@ if ($tab === 'expenses') {
     $expFilter   = $selectedProperty !== 'all' ? " AND property_id = ?" : '';
     $expBaseArgs = $selectedProperty !== 'all' ? [$selectedProperty] : [];
 
-    // YTD total
-    $stmt = $pdo->prepare("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE YEAR(expense_date)=? $expFilter");
-    $stmt->execute(array_merge([$selectedYear], $expBaseArgs));
+    // Year to date, to the end of the period
+    $stmt = $pdo->prepare("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE expense_date BETWEEN ? AND ? $expFilter");
+    $stmt->execute(array_merge([$yearStart, $pTo], $expBaseArgs));
     $expYTD = (float)$stmt->fetchColumn();
 
-    // MTD total
-    $stmt = $pdo->prepare("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE DATE_FORMAT(expense_date,'%m')=? AND DATE_FORMAT(expense_date,'%Y')=? $expFilter");
-    $stmt->execute(array_merge([$selectedMonth, $selectedYear], $expBaseArgs));
+    // The period
+    $stmt->execute(array_merge([$pFrom, $pTo], $expBaseArgs));
     $expMTD = (float)$stmt->fetchColumn();
 
-    // Category breakdown (YTD)
-    $catArgs = array_merge([$selectedYear], $expBaseArgs);
-    $stmt = $pdo->prepare("SELECT category, SUM(amount) as total, COUNT(*) as cnt FROM expenses WHERE YEAR(expense_date)=? $expFilter GROUP BY category ORDER BY total DESC");
+    // Category breakdown for the period
+    $catArgs = array_merge([$pFrom, $pTo], $expBaseArgs);
+    $stmt = $pdo->prepare("SELECT category, SUM(amount) as total, COUNT(*) as cnt FROM expenses WHERE expense_date BETWEEN ? AND ? $expFilter GROUP BY category ORDER BY total DESC");
     $stmt->execute($catArgs);
     $expCatBreakdown = $stmt->fetchAll();
 
-    // 6-month monthly trend
-    for ($i = 5; $i >= 0; $i--) {
-        $m = date('m', strtotime("-$i months"));
-        $y = date('Y', strtotime("-$i months"));
-        $stmt = $pdo->prepare("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE DATE_FORMAT(expense_date,'%m')=? AND DATE_FORMAT(expense_date,'%Y')=? $expFilter");
-        $stmt->execute(array_merge([$m, $y], $expBaseArgs));
-        $expTrendMonths[]  = date('M Y', strtotime("-$i months"));
+    // Month by month across the period
+    $stmt = $pdo->prepare("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE expense_date BETWEEN ? AND ? $expFilter");
+    foreach ($trendMonths as $t) {
+        $stmt->execute(array_merge([date('Y-m-01', $t), date('Y-m-t', $t)], $expBaseArgs));
+        $expTrendMonths[]  = date('M Y', $t);
         $expMonthlyTrend[] = (float)$stmt->fetchColumn();
     }
 }
@@ -284,16 +351,23 @@ include __DIR__ . '/includes/sidebar.php';
                 <option value="<?php echo $p['id']; ?>" <?php echo $selectedProperty===$p['id']?'selected':''; ?>><?php echo htmlspecialchars($p['title']); ?></option>
                 <?php endforeach; ?>
             </select>
-            <select name="month" class="px-4 py-2 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-xs font-bold outline-none">
-                <?php for ($m=1;$m<=12;$m++): ?>
-                <option value="<?php echo sprintf('%02d',$m); ?>" <?php echo $selectedMonth==sprintf('%02d',$m)?'selected':''; ?>><?php echo date('F',mktime(0,0,0,$m,1)); ?></option>
-                <?php endfor; ?>
+            <select name="period" aria-label="Period: month, quarter or year" class="px-4 py-2 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-xs font-bold outline-none"
+                    onchange="var c=this.value==='custom';this.form.querySelectorAll('.rp-custom').forEach(function(e){e.style.display=c?'':'none'});if(!c)this.form.submit();">
+                <?php
+                $rpGroups = statementPeriodGroups();
+                $rpListed = false;
+                foreach ($rpGroups as $opts) if (isset($opts[$period])) $rpListed = true;
+                if (!$rpListed): ?><option value="<?php echo htmlspecialchars($period); ?>" selected><?php echo htmlspecialchars($periodLabel); ?></option><?php endif;
+                foreach ($rpGroups as $gLabel => $opts): ?>
+                <optgroup label="<?php echo htmlspecialchars($gLabel); ?>">
+                    <?php foreach ($opts as $k => $lbl): ?><option value="<?php echo htmlspecialchars($k); ?>" <?php echo $period === $k ? 'selected' : ''; ?>><?php echo htmlspecialchars($lbl); ?></option><?php endforeach; ?>
+                </optgroup>
+                <?php endforeach; ?>
             </select>
-            <select name="year" class="px-4 py-2 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-xs font-bold outline-none">
-                <?php for ($y=date('Y');$y>=2023;$y--): ?>
-                <option value="<?php echo $y; ?>" <?php echo $selectedYear==$y?'selected':''; ?>><?php echo $y; ?></option>
-                <?php endfor; ?>
-            </select>
+            <span class="rp-custom flex items-center gap-2" style="<?php echo $period === 'custom' ? '' : 'display:none'; ?>">
+                <input type="date" name="from" value="<?php echo htmlspecialchars((string)$customFrom); ?>" class="px-3 py-2 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-xs font-bold outline-none">
+                <input type="date" name="to" value="<?php echo htmlspecialchars((string)$customTo); ?>" class="px-3 py-2 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-xs font-bold outline-none">
+            </span>
             <button type="submit" class="px-5 py-2 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-xl text-xs font-black uppercase tracking-widest hover:opacity-90 transition-all">Apply</button>
         </form>
     </div>
@@ -312,7 +386,7 @@ include __DIR__ . '/includes/sidebar.php';
         foreach ($tabs as $tKey => [$tLabel, $tIcon]):
             $isActive = $tab === $tKey;
         ?>
-        <a href="?tab=<?php echo $tKey; ?>&month=<?php echo $selectedMonth; ?>&year=<?php echo $selectedYear; ?>&property_id=<?php echo urlencode($selectedProperty); ?>"
+        <a href="?tab=<?php echo $tKey; ?>&<?php echo htmlspecialchars($periodQuery); ?>&property_id=<?php echo urlencode($selectedProperty); ?>"
            class="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black transition-all <?php echo $isActive ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm' : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'; ?>">
             <?php echo $tIcon; ?>
             <?php echo $tLabel; ?>
@@ -326,7 +400,7 @@ include __DIR__ . '/includes/sidebar.php';
         <div class="glass-card p-6 border-l-4 border-green-500">
             <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Gross Income</p>
             <h3 class="text-2xl font-black mt-1 text-slate-900 dark:text-white"><?php echo $currency; ?> <?php echo number_format($gross); ?></h3>
-            <p class="text-[10px] text-slate-400 mt-1"><?php echo date('F Y', mktime(0,0,0,(int)$selectedMonth,1,$selectedYear)); ?></p>
+            <p class="text-[10px] text-slate-400 mt-1"><?php echo htmlspecialchars($periodLabel); ?></p>
         </div>
         <div class="glass-card p-6 border-l-4 border-red-400">
             <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Expenses</p>
@@ -344,10 +418,58 @@ include __DIR__ . '/includes/sidebar.php';
         </div>
     </div>
 
+    <!-- Statement of income and expenditure for the period -->
+    <div class="glass-card overflow-hidden" id="ieStatement">
+        <div class="p-6 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <h3 class="font-black text-slate-900 dark:text-white">Statement of Income and Expenditure</h3>
+                <p class="text-xs text-slate-400 mt-0.5"><?php echo htmlspecialchars($periodLabel); ?> · <?php echo htmlspecialchars(date('j M Y', strtotime($pFrom)) . ' to ' . date('j M Y', strtotime($pTo))); ?> · money received and expenses paid</p>
+            </div>
+            <div class="flex gap-2 ie-actions">
+                <a href="?tab=overview&<?php echo htmlspecialchars($periodQuery); ?>&property_id=<?php echo urlencode($selectedProperty); ?>&export=ie" class="btn-ghost">Download Excel</a>
+                <button type="button" class="btn-primary" onclick="window.print()">Print</button>
+            </div>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2">
+            <div class="p-6 md:border-r border-slate-100 dark:border-slate-800">
+                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Income</p>
+                <table class="w-full text-sm">
+                    <?php foreach ($ieIncome as $k => $v): ?>
+                    <tr class="border-b border-slate-100 dark:border-slate-800"><td class="py-2 text-slate-600 dark:text-slate-300"><?php echo htmlspecialchars((string)$k); ?></td><td class="py-2 text-right tabular font-semibold"><?php echo number_format($v, 2); ?></td></tr>
+                    <?php endforeach; ?>
+                    <?php if (!$ieIncome): ?><tr><td class="py-2 text-slate-400 italic" colspan="2">No money received in this period</td></tr><?php endif; ?>
+                    <tr><td class="pt-3 font-black">Total income</td><td class="pt-3 text-right tabular font-black"><?php echo $currency; ?> <?php echo number_format($gross, 2); ?></td></tr>
+                </table>
+            </div>
+            <div class="p-6">
+                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Expenditure</p>
+                <table class="w-full text-sm">
+                    <?php foreach ($ieExpense as $k => $v): ?>
+                    <tr class="border-b border-slate-100 dark:border-slate-800"><td class="py-2 text-slate-600 dark:text-slate-300"><?php echo htmlspecialchars((string)$k); ?></td><td class="py-2 text-right tabular font-semibold"><?php echo number_format($v, 2); ?></td></tr>
+                    <?php endforeach; ?>
+                    <?php if (!$ieExpense): ?><tr><td class="py-2 text-slate-400 italic" colspan="2">No expenses in this period</td></tr><?php endif; ?>
+                    <tr><td class="pt-3 font-black">Total expenditure</td><td class="pt-3 text-right tabular font-black text-red-500"><?php echo $currency; ?> <?php echo number_format($expenseTotal, 2); ?></td></tr>
+                </table>
+            </div>
+        </div>
+        <div class="px-6 py-4 flex justify-between items-center border-t-2 border-slate-200 dark:border-slate-700" style="background:var(--surface-sunk)">
+            <span class="text-xs font-black uppercase tracking-widest text-slate-500">Net income for the period</span>
+            <span class="text-xl font-black tabular <?php echo $gross - $expenseTotal >= 0 ? 'text-accent-green' : 'text-red-500'; ?>"><?php echo $currency; ?> <?php echo number_format($gross - $expenseTotal, 2); ?></span>
+        </div>
+    </div>
+    <style>
+    @media print {
+        body * { visibility:hidden; }
+        #ieStatement, #ieStatement * { visibility:visible; }
+        #ieStatement { position:absolute; left:0; top:0; width:100%; box-shadow:none; border:0; }
+        #ieStatement .ie-actions { display:none; }
+    }
+    </style>
+
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <!-- Collection trend chart -->
         <div class="lg:col-span-2 glass-card p-6">
-            <h3 class="font-black text-slate-900 dark:text-white mb-6">Collection Rate — Last 6 Months</h3>
+            <h3 class="font-black text-slate-900 dark:text-white mb-6">Collection Rate — <?php echo htmlspecialchars($collectionMonths[0] . ' to ' . end($collectionMonths)); ?></h3>
             <div style="height:220px;"><canvas id="collectionChart"></canvas></div>
         </div>
 
@@ -393,6 +515,7 @@ include __DIR__ . '/includes/sidebar.php';
     <div class="glass-card overflow-hidden">
         <div class="p-6 border-b border-slate-100 dark:border-slate-800">
             <h3 class="font-black text-slate-900 dark:text-white">Monthly Collection History</h3>
+            <p class="text-xs text-slate-400 mt-0.5">Invoiced and collected month by month<?php echo count($collectionMonths) > 1 ? ' — ' . htmlspecialchars($collectionMonths[0] . ' to ' . end($collectionMonths)) : ''; ?></p>
         </div>
         <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse">
@@ -403,12 +526,8 @@ include __DIR__ . '/includes/sidebar.php';
                     <th class="p-5 text-[10px] font-black text-slate-400 uppercase tracking-widest text-right">Collection Rate</th>
                 </tr></thead>
                 <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
-                    <?php for ($i=0;$i<6;$i++):
-                        $m = date('m', strtotime("-".(5-$i)." months"));
-                        $y = date('Y', strtotime("-".(5-$i)." months"));
-                        $inv2Stmt = $pdo->prepare("SELECT SUM(amount) FROM invoices WHERE DATE_FORMAT(created_at,'%m')=? AND DATE_FORMAT(created_at,'%Y')=?");
-                        $inv2Stmt->execute([$m, $y]);
-                        $inv2 = (float)$inv2Stmt->fetchColumn();
+                    <?php for ($i = 0; $i < count($collectionMonths); $i++):
+                        $inv2 = $invoicedByMonth[$i];
                         $col2 = $collectedByMonth[$i];
                         $rate2 = $inv2 > 0 ? round(($col2/$inv2)*100, 1) : 0;
                     ?>
@@ -577,11 +696,11 @@ include __DIR__ . '/includes/sidebar.php';
     ?>
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-5">
         <div class="glass-card p-6 border-l-4 border-blue-500">
-            <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Portfolio MTD Income</p>
+            <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Portfolio Income · <?php echo htmlspecialchars($periodLabel); ?></p>
             <p class="text-2xl font-black text-blue-500"><?php echo $currency; ?> <?php echo number_format($totalMTD); ?></p>
         </div>
         <div class="glass-card p-6 border-l-4 border-purple-500">
-            <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Portfolio YTD Income</p>
+            <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Portfolio Income · <?php echo $selectedYear; ?> to date</p>
             <p class="text-2xl font-black text-purple-500"><?php echo $currency; ?> <?php echo number_format($totalYTD); ?></p>
         </div>
         <div class="glass-card p-6 border-l-4 border-accent-green">
@@ -594,7 +713,7 @@ include __DIR__ . '/includes/sidebar.php';
     <div class="glass-card overflow-hidden">
         <div class="p-6 border-b border-slate-100 dark:border-slate-800">
             <h3 class="font-black text-slate-900 dark:text-white">Property Performance Comparison</h3>
-            <p class="text-xs text-slate-400 mt-0.5">Showing MTD income for <?php echo date('F Y', mktime(0,0,0,(int)$selectedMonth,1,$selectedYear)); ?> and YTD for <?php echo $selectedYear; ?></p>
+            <p class="text-xs text-slate-400 mt-0.5">Income and expenses for <?php echo htmlspecialchars($periodLabel); ?>; year to date for <?php echo $selectedYear; ?></p>
         </div>
         <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse">
@@ -602,9 +721,9 @@ include __DIR__ . '/includes/sidebar.php';
                     <th class="p-5 text-[10px] font-black uppercase tracking-widest">Property</th>
                     <th class="p-5 text-[10px] font-black uppercase tracking-widest">Units</th>
                     <th class="p-5 text-[10px] font-black uppercase tracking-widest">Occupancy</th>
-                    <th class="p-5 text-[10px] font-black uppercase tracking-widest text-right">MTD Income</th>
-                    <th class="p-5 text-[10px] font-black uppercase tracking-widest text-right">MTD Expenses</th>
-                    <th class="p-5 text-[10px] font-black uppercase tracking-widest text-right">MTD NOI</th>
+                    <th class="p-5 text-[10px] font-black uppercase tracking-widest text-right">Income</th>
+                    <th class="p-5 text-[10px] font-black uppercase tracking-widest text-right">Expenses</th>
+                    <th class="p-5 text-[10px] font-black uppercase tracking-widest text-right">NOI</th>
                     <th class="p-5 text-[10px] font-black uppercase tracking-widest text-right">YTD Income</th>
                     <th class="p-5 text-[10px] font-black uppercase tracking-widest text-right">Overdue</th>
                 </tr></thead>
@@ -744,14 +863,14 @@ include __DIR__ . '/includes/sidebar.php';
     ?>
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-5">
         <div class="glass-card p-6 border-l-4 border-red-500">
-            <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">MTD Expenses</p>
+            <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Expenses · period</p>
             <p class="text-2xl font-black text-red-500"><?php echo $currency; ?> <?php echo number_format($expMTD); ?></p>
-            <p class="text-[10px] text-slate-400 mt-1"><?php echo date('F Y', mktime(0,0,0,(int)$selectedMonth,1,$selectedYear)); ?></p>
+            <p class="text-[10px] text-slate-400 mt-1"><?php echo htmlspecialchars($periodLabel); ?></p>
         </div>
         <div class="glass-card p-6 border-l-4 border-orange-400">
             <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">YTD Expenses</p>
             <p class="text-2xl font-black text-orange-500"><?php echo $currency; ?> <?php echo number_format($expYTD); ?></p>
-            <p class="text-[10px] text-slate-400 mt-1"><?php echo $selectedYear; ?> year-to-date</p>
+            <p class="text-[10px] text-slate-400 mt-1"><?php echo $selectedYear; ?> to <?php echo htmlspecialchars(date('j M', strtotime($pTo))); ?></p>
         </div>
         <div class="glass-card p-6 border-l-4 border-slate-400">
             <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Categories</p>
@@ -772,7 +891,7 @@ include __DIR__ . '/includes/sidebar.php';
         <!-- Category breakdown -->
         <div class="lg:col-span-2 glass-card p-6">
             <h3 class="font-black text-slate-900 dark:text-white mb-1">By Category</h3>
-            <p class="text-xs text-slate-400 mb-6"><?php echo $selectedYear; ?> YTD — <?php echo $currency; ?> <?php echo number_format($expCatTotal); ?> total</p>
+            <p class="text-xs text-slate-400 mb-6"><?php echo htmlspecialchars($periodLabel); ?> — <?php echo $currency; ?> <?php echo number_format($expCatTotal); ?> total</p>
             <div class="space-y-3">
                 <?php foreach ($expCatBreakdown as $cb):
                     $pct   = $expCatTotal > 0 ? round(($cb['total'] / $expCatTotal) * 100, 1) : 0;
@@ -799,7 +918,7 @@ include __DIR__ . '/includes/sidebar.php';
     <!-- Expense category table -->
     <div class="glass-card overflow-hidden">
         <div class="p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-            <h3 class="font-black text-slate-900 dark:text-white">Category Breakdown — <?php echo $selectedYear; ?></h3>
+            <h3 class="font-black text-slate-900 dark:text-white">Category Breakdown — <?php echo htmlspecialchars($periodLabel); ?></h3>
             <a href="expenses.php" class="text-xs font-black text-accent-green hover:underline">View All Expenses →</a>
         </div>
         <div class="overflow-x-auto">

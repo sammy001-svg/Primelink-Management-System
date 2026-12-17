@@ -64,6 +64,10 @@ require_once __DIR__ . '/includes/tenant_notify.php';
 require_once __DIR__ . '/includes/bank_accounts.php';
 require_once __DIR__ . '/includes/payment_alloc.php';
 require_once __DIR__ . '/includes/statement_doc.php';
+require_once __DIR__ . '/includes/receipt_corrections.php';
+require_once __DIR__ . '/includes/permissions.php';
+ensureReceiptCorrectionSchema($pdo);
+$canCorrectReceipts = ($_SESSION['role'] ?? '') === 'admin' || canDo($pdo, 'payments', 'edit');
 ensureCorrectionSchema($pdo);
 ensureBankAccountSchema($pdo);
 ensurePaymentAllocSchema($pdo);
@@ -782,7 +786,9 @@ include __DIR__ . '/includes/sidebar.php';
                             <span class="text-[13px] font-medium tabular" style="color:var(--text)">
                                 <?php echo $currency; ?> <?php echo number_format((float)$rc['total'], 2); ?>
                             </span>
-                            <?php if (!$isPaid): ?>
+                            <?php if (($rc['status'] ?? '') === 'Reversed'): ?>
+                            <div class="mt-1"><span class="badge badge-red" title="Cancelled — does not count as received">Cancelled</span></div>
+                            <?php elseif (!$isPaid): ?>
                             <div class="mt-1"><span class="badge badge-orange"><?php echo htmlspecialchars((string)$rc['status']); ?></span></div>
                             <?php endif; ?>
                         </td>
@@ -799,6 +805,14 @@ include __DIR__ . '/includes/sidebar.php';
                                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>
                                 Print
                             </a>
+                            <?php if ($canCorrectReceipts): ?>
+                            <button type="button" onclick="openReceiptCorrect('<?php echo htmlspecialchars((string)$rc['id'], ENT_QUOTES); ?>')"
+                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[10px] font-medium uppercase tracking-wide transition-all ml-1"
+                                    style="background:rgba(5,150,105,.08);color:#047857;" title="Fix the details, re-allocate, move to another tenant or cancel">
+                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+                                Correct
+                            </button>
+                            <?php endif; ?>
                         </td>
                     </tr>
                     <?php endforeach; ?>
@@ -1607,4 +1621,5 @@ function prefillSingleAmount(type) {
 }
 </script>
 
+<?php if ($canCorrectReceipts) { $rcBack = 'tenant_details.php?id=' . urlencode((string)$tenantId) . '&tab=receipts'; include __DIR__ . '/includes/receipt_correct_modal.php'; } ?>
 <?php include __DIR__ . '/includes/footer.php'; ?>

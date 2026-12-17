@@ -5,6 +5,26 @@
  */
 
 /**
+ * The signed-in person's name for the audit trail. The session may hold only
+ * the user id (older sign-ins), so the name is read from their profile, then
+ * their login, once per request.
+ */
+function auditActorName(PDO $pdo): string {
+    if (!empty($_SESSION['full_name'])) return (string)$_SESSION['full_name'];
+    if (empty($_SESSION['user_id'])) return 'System';
+    static $name = null;
+    if ($name !== null) return $name;
+    try {
+        $st = $pdo->prepare("SELECT COALESCE(NULLIF(p.full_name, ''), u.email) FROM users u LEFT JOIN profiles p ON p.id = u.id WHERE u.id = ?");
+        $st->execute([$_SESSION['user_id']]);
+        $name = (string)($st->fetchColumn() ?: ($_SESSION['email'] ?? 'Unknown user'));
+    } catch (PDOException $e) {
+        $name = (string)($_SESSION['email'] ?? 'Unknown user');
+    }
+    return $name;
+}
+
+/**
  * Record an auditable action.
  *
  * @param PDO    $pdo
@@ -16,7 +36,7 @@
 function logAction(PDO $pdo, string $action, string $module, string $recordId = '', string $description = ''): void {
     try {
         $userId   = $_SESSION['user_id'] ?? null;
-        $userName = $_SESSION['full_name'] ?? $_SESSION['email'] ?? 'System';
+        $userName = mb_substr(auditActorName($pdo), 0, 120);
         $ip       = $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? '';
 
         $stmt = $pdo->prepare(

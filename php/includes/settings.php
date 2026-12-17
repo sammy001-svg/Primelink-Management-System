@@ -42,11 +42,20 @@ function getSettings(PDO $pdo, array $keys): array {
  * Persist a setting value.
  */
 function setSetting(PDO $pdo, string $key, string $value): void {
-    $stmt = $pdo->prepare(
-        "INSERT INTO system_settings (setting_key, setting_value) VALUES (?, ?)
-         ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)"
-    );
-    $stmt->execute([$key, $value]);
+    $sql = "INSERT INTO system_settings (setting_key, setting_value) VALUES (?, ?)
+            ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)";
+    try {
+        $pdo->prepare($sql)->execute([$key, $value]);
+    } catch (PDOException $e) {
+        // An install that has not run migrate.php yet: create the store and try again
+        if (($e->errorInfo[1] ?? 0) !== 1146 || $pdo->inTransaction()) throw $e;
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `system_settings` (
+            `setting_key` VARCHAR(100) PRIMARY KEY,
+            `setting_value` TEXT,
+            `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $pdo->prepare($sql)->execute([$key, $value]);
+    }
 }
 
 /**

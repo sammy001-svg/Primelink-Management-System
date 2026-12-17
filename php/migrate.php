@@ -15,8 +15,8 @@ $migrations = [
     "ALTER TABLE `leases` ADD CONSTRAINT `fk_leases_property` FOREIGN KEY (`property_id`) REFERENCES `properties`(`id`) ON DELETE SET NULL",
     // transactions: add description column if missing
     "ALTER TABLE `transactions` ADD COLUMN IF NOT EXISTS `description` TEXT NULL AFTER `payment_method`",
-    // transactions: add Overdue to status enum if not present
-    "ALTER TABLE `transactions` MODIFY COLUMN `status` ENUM('Paid','Pending','Failed','Overdue') DEFAULT 'Pending'",
+    // transactions: add Overdue (and Reversed — a cancelled receipt) to the status enum
+    "ALTER TABLE `transactions` MODIFY COLUMN `status` ENUM('Paid','Pending','Failed','Overdue','Reversed') DEFAULT 'Pending'",
     // notifications table
     "CREATE TABLE IF NOT EXISTS `notifications` (
         `id` VARCHAR(36) PRIMARY KEY,

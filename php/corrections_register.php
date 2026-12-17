@@ -13,11 +13,51 @@ requireRole(['admin', 'staff']);
 
 require_once __DIR__ . '/includes/settings.php';
 require_once __DIR__ . '/includes/corrections.php';
+require_once __DIR__ . '/includes/receipt_corrections.php';
+require_once __DIR__ . '/includes/permissions.php';
 
 ensureCorrectionSchema($pdo);
 
 $currency  = getSetting($pdo, 'currency_symbol', 'KSh');
 $pageTitle = 'Corrections Register';
+ensureReceiptCorrectionSchema($pdo);
+$canCorrect = ($_SESSION['role'] ?? '') === 'admin' || canDo($pdo, 'payments', 'edit');
+
+// ── Find a receipt to correct: by receipt number, reference, tenant or amount ──
+$find  = trim((string)($_GET['find'] ?? ''));
+$found = [];
+if ($find !== '' && $canCorrect) {
+    $where = ['tr.reference_number LIKE ?', 'tr.reference_code LIKE ?', 't.full_name LIKE ?'];
+    $args  = ['%' . $find . '%', '%' . $find . '%', '%' . $find . '%'];
+    if (preg_match('/^[A-Za-z]*-?([0-9a-fA-F]{6,8})(-R\d+)?$/', $find, $m)) { $where[] = 'tr.id LIKE ?'; $args[] = strtolower($m[1]) . '%'; }
+    $num = str_replace([',', ' '], '', $find);
+    if (is_numeric($num) && (float)$num > 0) { $where[] = 'ABS(tr.amount - ?) < 0.005'; $args[] = (float)$num; }
+    try {
+        $st = $pdo->prepare("
+            SELECT tr.id, tr.payment_group, tr.amount, tr.transaction_date, tr.created_at, tr.payment_method, tr.reference_number, tr.reference_code,
+                   tr.status, tr.revision_no, tr.transaction_type, t.full_name, t.id AS tenant_id
+            FROM transactions tr LEFT JOIN tenants t ON t.id = tr.tenant_id
+            WHERE (" . implode(' OR ', $where) . ")
+            ORDER BY tr.transaction_date DESC, tr.created_at DESC LIMIT 80");
+        $st->execute($args);
+        $seen = [];
+        foreach ($st->fetchAll() as $r) {
+            $key = $r['payment_group'] ?: $r['id'];
+            if (isset($seen[$key])) continue;
+            $seen[$key] = true;
+            $r['total'] = (float)$r['amount'];
+            if ($r['payment_group']) {
+                $g = $pdo->prepare("SELECT COALESCE(SUM(amount), 0), GROUP_CONCAT(transaction_type SEPARATOR ', ') FROM transactions WHERE payment_group = ?");
+                $g->execute([$r['payment_group']]);
+                [$r['total'], $r['types']] = $g->fetch(PDO::FETCH_NUM);
+            }
+            $found[] = $r;
+            if (count($found) >= 25) break;
+        }
+    } catch (PDOException $e) {
+        $found = [];
+    }
+}
 
 $flash    = !empty($_GET['success']) ? urldecode((string)$_GET['success']) : '';
 $flashErr = !empty($_GET['error'])   ? urldecode((string)$_GET['error'])   : '';
@@ -133,6 +173,49 @@ include __DIR__ . '/includes/sidebar.php';
             <p class="text-2xl font-black text-slate-900 dark:text-white mt-1"><?php echo number_format($stats['last30']); ?></p>
         </div>
     </div>
+
+    <?php if ($canCorrect): ?>
+    <!-- Find a receipt to correct -->
+    <div class="glass-card overflow-hidden">
+        <div class="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4" style="border-bottom:1px solid var(--border)">
+            <div>
+                <h2 class="text-base font-black text-slate-900 dark:text-white">Correct a receipt</h2>
+                <p class="text-xs" style="color:var(--text-muted)">Posted a receipt with the wrong amount, date, tenant or charge — or twice? Find it and correct it. Every correction is recorded here.</p>
+            </div>
+            <form method="GET" class="flex gap-2 w-full md:w-auto">
+                <input name="find" value="<?php echo htmlspecialchars($find); ?>" class="field-input" style="min-width:280px" placeholder="Receipt no., M-Pesa code, tenant or amount" aria-label="Find a receipt">
+                <button class="btn-primary">Find</button>
+            </form>
+        </div>
+        <?php if ($find !== ''): ?>
+        <?php if (!$found): ?>
+        <div class="p-8 text-center text-sm" style="color:var(--text-muted)">No receipt matches “<?php echo htmlspecialchars($find); ?>”. Try the M-Pesa code, the tenant's name or the exact amount.</div>
+        <?php else: ?>
+        <div class="overflow-x-auto">
+            <table class="data-table">
+                <thead><tr><th>Receipt</th><th>Tenant</th><th>Date</th><th>Paid for</th><th class="text-right">Amount</th><th>Status</th><th></th></tr></thead>
+                <tbody>
+                <?php foreach ($found as $r):
+                    $no = docNumber(DOC_RECEIPT, (string)$r['id'], (int)$r['revision_no']); ?>
+                <tr>
+                    <td><a href="view_receipt.php?id=<?php echo urlencode((string)$r['id']); ?>" target="_blank" class="font-semibold" style="color:var(--text)"><?php echo htmlspecialchars($no); ?></a>
+                        <?php $ref = $r['reference_number'] ?: $r['reference_code']; if ($ref): ?><div class="text-[11px]" style="color:var(--text-subtle)">Ref <?php echo htmlspecialchars((string)$ref); ?></div><?php endif; ?></td>
+                    <td><?php echo htmlspecialchars((string)($r['full_name'] ?: '—')); ?></td>
+                    <td class="whitespace-nowrap"><?php echo htmlspecialchars(date('d M Y', strtotime((string)($r['transaction_date'] ?: $r['created_at'])))); ?></td>
+                    <td class="text-[12px]" style="color:var(--text-muted)"><?php echo htmlspecialchars((string)($r['types'] ?? $r['transaction_type'])); ?> · <?php echo htmlspecialchars((string)$r['payment_method']); ?></td>
+                    <td class="text-right font-semibold tabular"><?php echo $currency; ?> <?php echo number_format((float)$r['total'], 2); ?></td>
+                    <td><?php echo $r['status'] === 'Reversed' ? '<span class="badge badge-red">Cancelled</span>' : ($r['status'] === 'Paid' ? '<span class="badge badge-green">Received</span>' : '<span class="badge badge-orange">' . htmlspecialchars((string)$r['status']) . '</span>'); ?>
+                        <?php if ((int)$r['revision_no'] > 0) echo ' ' . correctedBadge((int)$r['revision_no']); ?></td>
+                    <td class="text-right"><button type="button" class="btn-primary" style="padding:6px 12px;font-size:12px" onclick="openReceiptCorrect('<?php echo htmlspecialchars((string)$r['id'], ENT_QUOTES); ?>')">Correct</button></td>
+                </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <?php endif; ?>
+        <?php endif; ?>
+    </div>
+    <?php endif; ?>
 
     <!-- Filters -->
     <form method="GET" class="glass-card p-5 flex flex-wrap gap-4 items-end">
@@ -294,4 +377,5 @@ include __DIR__ . '/includes/sidebar.php';
 
 </div>
 
+<?php if ($canCorrect) { $rcBack = 'corrections_register.php' . ($find !== '' ? '?find=' . urlencode($find) : ''); include __DIR__ . '/includes/receipt_correct_modal.php'; } ?>
 <?php include __DIR__ . '/includes/footer.php'; ?>

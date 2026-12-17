@@ -20,6 +20,7 @@
 
 require_once __DIR__ . '/payroll_calc.php';
 require_once __DIR__ . '/hr_schema.php';
+require_once __DIR__ . '/leave_lib.php';
 
 const LOAN_TYPES       = ['Staff loan', 'Emergency loan', 'School fees loan', 'Asset / equipment loan', 'Other'];
 const COMMISSION_TYPES = ['Letting commission', 'Rent collection', 'Sales commission', 'Referral', 'Performance bonus', 'Other'];
@@ -414,7 +415,7 @@ function leaveInMonth(PDO $pdo, int $year, int $month): array {
     foreach ($rows as &$r) {
         $from = max($start, (string)$r['start_date']);
         $to   = min($end, (string)$r['end_date']);
-        $r['days_in_month'] = payrollWorkingDays($from, $to);
+        $r['days_in_month'] = leaveWorkingDays($pdo, $from, $to);   // public holidays are paid
         $r['is_paid']       = (int)$r['is_paid'] === 1;
     }
     return $rows;

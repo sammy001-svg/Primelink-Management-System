@@ -107,8 +107,9 @@ $currency    = getSetting($pdo, 'currency_symbol', 'KSh');
         <div class="no-print absolute top-5 right-5 flex gap-2">
             <button onclick="window.print()" class="px-4 py-2 bg-accent-green text-white rounded-xl text-xs font-bold uppercase tracking-widest hover:opacity-90 transition-all">Print Receipt</button>
             <?php if ($isStaff): ?>
-            <button onclick="document.getElementById('vrEditModal').style.display='flex'"
-                class="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold uppercase tracking-widest hover:bg-blue-700">Correct</button>
+            <a href="corrections_register.php?find=<?php echo urlencode($docNo); ?>&correct=<?php echo urlencode((string)$payment['id']); ?>"
+               title="Fix the details, re-allocate, move to another tenant or cancel"
+               class="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold uppercase tracking-widest hover:bg-blue-700">Correct</a>
             <?php if ($revision > 0 && !empty($payment['tenant_email'])): ?>
             <form action="actions/invoice_actions.php" method="POST" class="inline"
                   onsubmit="return confirm('Re-send corrected receipt <?php echo htmlspecialchars($docNo, ENT_QUOTES); ?> to the tenant?')">
@@ -124,7 +125,17 @@ $currency    = getSetting($pdo, 'currency_symbol', 'KSh');
                class="px-4 py-2 bg-slate-100 text-slate-600 rounded-xl text-xs font-bold uppercase tracking-widest hover:bg-slate-200">Close</a>
         </div>
 
+        <?php if (($payment['status'] ?? '') === 'Reversed'): ?>
+        <div style="position:relative;z-index:2;border:2px solid #991b1b;background:#fef2f2;border-radius:1rem;padding:1rem 1.25rem;margin-bottom:1.5rem;-webkit-print-color-adjust:exact;print-color-adjust:exact;">
+            <span style="display:inline-block;background:#991b1b;color:#fff;font-size:10px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;padding:.35rem .7rem;border-radius:.5rem;">&#10005; Cancelled receipt</span>
+            <p style="margin:10px 0 0;font-size:12px;color:#7f1d1d;line-height:1.55;">
+                This receipt was cancelled<?php echo !empty($payment['reversed_at']) ? ' on ' . htmlspecialchars(date('d M Y', strtotime((string)$payment['reversed_at']))) : ''; ?>
+                and does not count as money received.<?php echo !empty($payment['reversal_reason']) ? ' Reason: ' . htmlspecialchars((string)$payment['reversal_reason']) . '.' : ''; ?>
+            </p>
+        </div>
+        <?php else: ?>
         <?php echo renderCorrectionBanner($payment, DOC_RECEIPT); ?>
+        <?php endif; ?>
 
         <div class="text-center mb-10 relative z-[2]">
             <div class="inline-block p-4 bg-accent-green/10 rounded-3xl mb-4">
