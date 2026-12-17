@@ -406,7 +406,8 @@ $sheets = [
         ['Contribution', 12, 'money', $num('shif'), true],
     ]],
 
-    'ahl' => ['Affordable Housing Levy schedule', 'Employer PIN ' . (($nums['kra_pin'] ?? '') ?: '—') . ' · 1.5% employee + 1.5% employer, due by the 9th working day.', $rows, [
+    'ahl' => ['Affordable Housing Levy schedule', 'Employer PIN ' . (($nums['kra_pin'] ?? '') ?: '—') . ' · 1.5% employee + 1.5% employer, due by the 9th working day.',
+        array_values(array_filter($rows, fn($r) => (float)$r['housing_levy'] > 0 || (float)$r['housing_levy_employer'] > 0)), [   // those not liable are left out
         ['Employee PIN', 14, 'text', $text('kra_pin')],
         ['ID no.', 12, 'text', $text('id_number')],
         ['Employee name', 26, 'text', $text('full_name')],

@@ -114,7 +114,8 @@ $taxProfile = $taxProfile->fetch() ?: [];
 
 // Recent payslips (last 6 finalised periods this employee appeared in)
 $payslips = $pdo->prepare(
-    "SELECT pe.id entry_id, pp.period_year, pp.period_month, pe.gross_pay, pe.net_pay, pe.paye
+    "SELECT pe.id entry_id, pp.period_year, pp.period_month, pe.gross_pay, pe.net_pay, pe.paye,
+            pe.nssf_employee, pe.shif, pe.housing_levy
      FROM payroll_entries pe JOIN payroll_periods pp ON pp.id = pe.period_id
      WHERE pe.employee_id = ? AND pp.status = 'Finalised'
      ORDER BY pp.period_year DESC, pp.period_month DESC LIMIT 12"
@@ -717,6 +718,7 @@ include __DIR__ . '/includes/sidebar.php';
                 ['NSSF member no.', $txText('nssf_number')],
                 ['SHIF / NHIF no.', $txText('shif_number')],
                 ['NSSF scheme', ($taxProfile['nssf_type'] ?? 'new') === 'old' ? 'Old scheme (KSh 200 flat)' : 'NSSF Act 2013 (Tier I + II)'],
+                ['Housing Levy', (int)($taxProfile['housing_levy_applies'] ?? 1) === 1 ? '1.5% of gross + 1.5% employer' : '<span style="color:#b45309">Not liable</span>'],
                 ['Allowances / month', $currency . ' ' . number_format($txAllow, 2)],
                 ['HELB / month', $currency . ' ' . $txMoney('helb_amount')],
                 ['Fixed loan deduction', $currency . ' ' . $txMoney('loan_amount')],
@@ -750,6 +752,9 @@ include __DIR__ . '/includes/sidebar.php';
                         <th class="px-5 py-2 text-left">Period</th>
                         <th class="px-5 py-2 text-right">Gross</th>
                         <th class="px-5 py-2 text-right">PAYE</th>
+                        <th class="px-5 py-2 text-right">NSSF</th>
+                        <th class="px-5 py-2 text-right">SHIF</th>
+                        <th class="px-5 py-2 text-right">Housing Levy</th>
                         <th class="px-5 py-2 text-right font-bold">Net Pay</th>
                         <th class="px-5 py-2"></th>
                     </tr>
@@ -762,6 +767,9 @@ include __DIR__ . '/includes/sidebar.php';
                         </td>
                         <td class="px-5 py-2 text-right text-slate-500"><?php echo number_format($ps['gross_pay'], 2); ?></td>
                         <td class="px-5 py-2 text-right text-red-500"><?php echo number_format($ps['paye'], 2); ?></td>
+                        <td class="px-5 py-2 text-right text-red-500"><?php echo number_format((float)$ps['nssf_employee'], 2); ?></td>
+                        <td class="px-5 py-2 text-right text-red-500"><?php echo number_format((float)$ps['shif'], 2); ?></td>
+                        <td class="px-5 py-2 text-right text-red-500"><?php echo number_format((float)$ps['housing_levy'], 2); ?></td>
                         <td class="px-5 py-2 text-right font-bold text-green-600 dark:text-green-400"><?php echo number_format($ps['net_pay'], 2); ?></td>
                         <td class="px-5 py-2 text-right">
                             <a href="payslip.php?entry_id=<?php echo $ps['entry_id']; ?>" target="_blank" class="text-xs text-blue-500 hover:underline">View</a>
@@ -1646,19 +1654,28 @@ function openRepayLoan(loanId, balance) {
                 </div>
             </div>
 
-            <!-- Deduction type toggles -->
-            <div class="grid grid-cols-2 gap-5">
+            <!-- Statutory deductions -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-5">
                 <div class="space-y-2">
                     <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">NSSF Scheme</label>
                     <select name="nssf_type" class="form-input w-full">
-                        <option value="new" <?php echo ($taxProfile['nssf_type'] ?? 'new') === 'new' ? 'selected' : ''; ?>>NSSF Act 2013 — Tier I + II at the limits for each pay month</option>
+                        <option value="new" <?php echo ($taxProfile['nssf_type'] ?? 'new') === 'new' ? 'selected' : ''; ?>>Tier I + II (NSSF Act 2013)</option>
                         <option value="old" <?php echo ($taxProfile['nssf_type'] ?? 'new') === 'old' ? 'selected' : ''; ?>>Old scheme (KSh 200 flat)</option>
                     </select>
                 </div>
                 <div class="space-y-2">
                     <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Health Levy</label>
                     <input type="hidden" name="use_shif" value="1">
-                    <div class="form-input w-full" style="background:var(--surface-sunk)">SHIF 2.75% of gross (min KSh 300) — NHIF bands for months before Oct 2024</div>
+                    <div class="form-input w-full" style="background:var(--surface-sunk)">SHIF 2.75% (min KSh 300)</div>
+                    <p class="text-[11px] px-1" style="color:var(--text-subtle)">NHIF bands for months before Oct 2024. Allowed before PAYE.</p>
+                </div>
+                <div class="space-y-2">
+                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Housing Levy</label>
+                    <select name="housing_levy_applies" class="form-input w-full">
+                        <option value="1" <?php echo (int)($taxProfile['housing_levy_applies'] ?? 1) === 1 ? 'selected' : ''; ?>>Deduct 1.5% of gross</option>
+                        <option value="0" <?php echo (int)($taxProfile['housing_levy_applies'] ?? 1) === 0 ? 'selected' : ''; ?>>Not liable</option>
+                    </select>
+                    <p class="text-[11px] px-1" style="color:var(--text-subtle)">Employer adds 1.5%. Allowed before PAYE. “Not liable” only for someone outside the Act, e.g. a student on attachment.</p>
                 </div>
             </div>
 

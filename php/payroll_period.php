@@ -318,7 +318,7 @@ include __DIR__ . '/includes/payroll_hub/styles.php';
                 <thead>
                     <tr>
                         <th>Employee</th><th>Basic</th><th>Allowances &amp; other</th><th>Gross</th>
-                        <th>NSSF</th><th>SHIF</th><th>Housing</th><th>PAYE</th><th>Loans</th><th>Other ded.</th><th>Net pay</th><th></th>
+                        <th>NSSF</th><th>SHIF</th><th title="Affordable Housing Levy — 1.5% of gross">Housing Levy</th><th>PAYE</th><th>Loans</th><th>Other ded.</th><th>Net pay</th><th></th>
                     </tr>
                 </thead>
                 <tbody>

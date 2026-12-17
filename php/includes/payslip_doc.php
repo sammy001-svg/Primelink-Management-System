@@ -87,8 +87,8 @@ function payslipData(PDO $pdo, string $entryId): ?array {
         ['PAYE (income tax)',         $f('paye')],
         ['NSSF (Tier I & II)',        $f('nssf_employee')],
         ['SHIF (2.75%)',              $f('shif')],
-        ['Affordable Housing Levy',   $f('housing_levy')],
     ];
+    if ($f('housing_levy') > 0) $ded[] = ['Affordable Housing Levy (1.5%)', $f('housing_levy')];   // not shown for anyone not liable
     foreach ([['helb', 'HELB repayment'], ['loan_deduction', 'Staff loan repayment'],
               ['advance_deduction', 'Salary advance recovery'], ['other_deductions', 'Other deductions']] as [$k, $l]) {
         if ($f($k) > 0) $ded[] = [$l, $f($k)];
@@ -118,7 +118,7 @@ function payslipData(PDO $pdo, string $entryId): ?array {
 
     $employer = [
         ['NSSF (employer)',          $f('nssf_employer')],
-        ['Housing Levy (employer)',  $f('housing_levy_employer')],
+        ...($f('housing_levy_employer') > 0 ? [['Housing Levy (employer 1.5%)', $f('housing_levy_employer')]] : []),
         ['NITA levy',                $f('nita_employer') ?: ($f('gross_pay') > 0 ? NITA_LEVY : 0)],
     ];
     foreach ($items as $i) if ($i['kind'] === 'employer') $employer[] = [$i['name'], (float)$i['amount']];

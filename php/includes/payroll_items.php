@@ -478,6 +478,7 @@ function payrollEmployeeSql(): string {
                COALESCE(tp.mortgage_interest, 0)   AS mortgage_interest,
                COALESCE(tp.nssf_type, 'new')       AS nssf_type,
                COALESCE(tp.use_shif, 1)            AS use_shif,
+               COALESCE(tp.housing_levy_applies, 1) AS housing_levy_applies,
                tp.kra_pin, tp.nssf_number, tp.shif_number,
                COALESCE(tp.pay_method, 'Auto')     AS pay_method, tp.mpesa_phone
         FROM employees e

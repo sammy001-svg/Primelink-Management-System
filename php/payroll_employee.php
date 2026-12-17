@@ -52,7 +52,7 @@ try {
 $slips = [];
 try {
     $st = $pdo->prepare("
-        SELECT pe.id, pe.gross_pay, pe.paye, pe.net_pay, pe.total_deductions, pe.entry_type, pp.period_year, pp.period_month, pp.status, pp.id AS period_id,
+        SELECT pe.id, pe.gross_pay, pe.paye, pe.housing_levy, pe.net_pay, pe.total_deductions, pe.entry_type, pp.period_year, pp.period_month, pp.status, pp.id AS period_id,
                (SELECT COALESCE(SUM(p.amount), 0) FROM payroll_payments p WHERE p.entry_id = pe.id) AS paid,
                (SELECT MAX(p.paid_on) FROM payroll_payments p WHERE p.entry_id = pe.id) AS paid_on
         FROM payroll_entries pe JOIN payroll_periods pp ON pp.id = pe.period_id
@@ -199,7 +199,7 @@ include __DIR__ . '/includes/payroll_hub/styles.php';
                 <?php else: ?>
                 <div class="overflow-x-auto">
                     <table class="ph-table">
-                        <thead><tr><th>Month</th><th class="num">Gross</th><th class="num">PAYE</th><th class="num">Deductions</th><th class="num">Net pay</th><th>Paid</th><th></th></tr></thead>
+                        <thead><tr><th>Month</th><th class="num">Gross</th><th class="num">PAYE</th><th class="num">Housing Levy</th><th class="num">All deductions</th><th class="num">Net pay</th><th>Paid</th><th></th></tr></thead>
                         <tbody>
                         <?php foreach ($slips as $s):
                             $left = round((float)$s['net_pay'] - (float)$s['paid'], 2); ?>
@@ -209,6 +209,7 @@ include __DIR__ . '/includes/payroll_hub/styles.php';
                                 <?php if ($s['status'] !== 'Finalised'): ?><span class="ph-flag" style="background:rgba(217,119,6,.1);color:#b45309"><?php echo $e(strtolower($s['status'])); ?></span><?php endif; ?></td>
                             <td class="num"><?php echo number_format((float)$s['gross_pay'], 2); ?></td>
                             <td class="num"><?php echo number_format((float)$s['paye'], 2); ?></td>
+                            <td class="num"><?php echo number_format((float)$s['housing_levy'], 2); ?></td>
                             <td class="num"><?php echo number_format((float)$s['total_deductions'], 2); ?></td>
                             <td class="num" style="font-weight:700;color:var(--positive)"><?php echo number_format((float)$s['net_pay'], 2); ?></td>
                             <td>
@@ -276,6 +277,7 @@ include __DIR__ . '/includes/payroll_hub/styles.php';
                         ...array_map(fn($k, $v) => [$k . ' allowance', $v > 0 ? ksh($v) : '—'], array_keys($allow), $allow),
                         ['HELB', (float)$emp['helb_amount'] > 0 ? ksh((float)$emp['helb_amount']) : '—'],
                         ['NSSF scheme', $emp['nssf_type'] === 'old' ? 'Old (KSh 200)' : 'Tier I + II'],
+                        ['Housing Levy', (int)($emp['housing_levy_applies'] ?? 1) === 1 ? '1.5% + 1.5% employer' : 'Not liable'],
                         ['KRA PIN', $emp['kra_pin'] ?: 'Not recorded'],
                         ['NSSF no.', $emp['nssf_number'] ?: 'Not recorded'],
                         ['SHIF no.', $emp['shif_number'] ?: 'Not recorded'],

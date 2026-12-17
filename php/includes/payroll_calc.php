@@ -166,9 +166,14 @@ function calcSHIF(float $gross, ?array $rules = null, bool $useShif = true): flo
     return (float)oldNhifRate($gross);
 }
 
-function calcHousingLevy(float $gross, ?array $rules = null): array {
+/**
+ * Affordable Housing Levy: 1.5% of gross from the employee, matched by the
+ * employer. $applies is false only for someone the Act does not cover (for
+ * example a student on attachment), set on their tax profile.
+ */
+function calcHousingLevy(float $gross, ?array $rules = null, bool $applies = true): array {
     $rules ??= payrollRules((int)date('Y'), (int)date('n'));
-    $amount = $rules['ahl'] ? round(max(0.0, $gross) * HOUSING_LEVY_RATE, 2) : 0.0;
+    $amount = $rules['ahl'] && $applies ? round(max(0.0, $gross) * HOUSING_LEVY_RATE, 2) : 0.0;
     return ['employee' => $amount, 'employer' => $amount];
 }
 
@@ -233,6 +238,7 @@ function calcPAYE(array $in, array $rules): array {
  * @param array $tp  allowances (house_allowance, transport_allowance, medical_allowance, other_allowances),
  *                   commission, unpaid_leave_days, helb_amount, loan_amount, advance_deduction,
  *                   other_deduction, insurance_premiums, mortgage_interest, nssf_type, use_shif,
+ *                   housing_levy_applies (1 unless the employee is not liable for the levy),
  *                   and from the pay items:
  *                     employed_days     working days on the payroll this month (joiners and leavers);
  *                                       basic and the fixed allowances are paid for these days only
@@ -275,7 +281,7 @@ function calculateFullPayroll(float $basicSalary, array $tp, ?int $year = null, 
 
     $nssf    = calcNSSF($gross, $rules, (string)($tp['nssf_type'] ?? 'new'));
     $shif    = calcSHIF($gross, $rules, (bool)($tp['use_shif'] ?? true));
-    $housing = calcHousingLevy($gross, $rules);
+    $housing = calcHousingLevy($gross, $rules, (bool)($tp['housing_levy_applies'] ?? true));
     $tax     = calcPAYE([
         'gross'              => $gross,
         'benefits'           => $benefits,
@@ -431,7 +437,7 @@ function ensurePayrollTables(PDO $pdo): void {
 
     // Columns added with commissions, unpaid leave and the 2024 tax reform,
     // then with pay items, part months, approval and final dues
-    $cacheKey = 'pl_payroll_schema_v3';
+    $cacheKey = 'pl_payroll_schema_v4';
     if (!empty($_SESSION[$cacheKey])) return;
     foreach ([
         'work_days'              => 'TINYINT NOT NULL DEFAULT 0',
@@ -465,6 +471,7 @@ function ensurePayrollTables(PDO $pdo): void {
     foreach ([
         'pay_method'  => "VARCHAR(12) NOT NULL DEFAULT 'Auto'",
         'mpesa_phone' => 'VARCHAR(20) NULL',
+        'housing_levy_applies' => 'TINYINT(1) NOT NULL DEFAULT 1',   // the Affordable Housing Levy is deducted
     ] as $col => $def) {
         payrollEnsureColumn($pdo, 'employee_tax_profile', $col, $def);
     }

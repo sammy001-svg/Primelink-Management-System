@@ -27,6 +27,19 @@ $ivNow = ymIndex($curYear, $curMonth);
 $kindChip = ['earning' => 'chip-green', 'benefit' => 'chip-purple', 'deduction' => 'chip-orange', 'employer' => 'chip-blue'];
 $imBack  = 'payroll.php?tab=items&month=' . $ivMonth;
 $imMonth = $ivMonth;
+
+// Deductions set by law: worked out on every payslip, not chosen per person
+$ahlNotLiable = [];
+try {
+    $ahlNotLiable = $pdo->query("SELECT e.full_name FROM employee_tax_profile tp JOIN employees e ON e.id = tp.employee_id
+                                 WHERE tp.housing_levy_applies = 0 AND e.status IN ('Active', 'On Leave') ORDER BY e.full_name")->fetchAll(PDO::FETCH_COLUMN);
+} catch (PDOException $ex) {}
+$statutoryDeductions = [
+    ['PAYE',         'PAYE', 'Income tax',                   'Tax bands on taxable pay, less personal and insurance relief', 'Remitted to KRA by the 9th'],
+    ['NSSF',         'NSSF', 'Tier I & II pension',          (NSSF_RATE * 100) . '% of pensionable pay up to the limits; employer matches', 'Allowed before tax'],
+    ['SHIF',         'SHIF', 'Social Health Insurance Fund', (SHIF_RATE * 100) . '% of gross, at least KSh ' . number_format(SHIF_MINIMUM), 'Allowed before tax'],
+    ['Housing Levy', 'AHL',  'Affordable Housing Levy',      (HOUSING_LEVY_RATE * 100) . '% of gross; employer adds ' . (HOUSING_LEVY_RATE * 100) . '%', 'Allowed before tax'],
+];
 ?>
 
 <div class="space-y-5">
@@ -161,6 +174,18 @@ $imMonth = $ivMonth;
                 <table class="ph-table">
                     <thead><tr><th>Item</th><th>Type</th><th>Worked out</th><th>Tax</th><th></th></tr></thead>
                     <tbody>
+                    <tr><td colspan="5" style="background:var(--surface-sunk);font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--text-subtle);padding:7px 14px">Statutory deductions — set by law, on every payslip</td></tr>
+                    <?php foreach ($statutoryDeductions as [$sName, $sCode, $sDesc, $sCalc, $sTax]): ?>
+                    <tr>
+                        <td><b style="font-weight:600"><?php echo $e($sName); ?></b> <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-subtle)"><?php echo $e($sCode); ?></span>
+                            <div style="font-size:11px;color:var(--text-subtle)"><?php echo $e($sDesc); ?><?php if ($sCode === 'AHL' && $ahlNotLiable): ?> · <span style="color:#b45309" title="<?php echo $e(implode(', ', $ahlNotLiable)); ?>"><?php echo count($ahlNotLiable); ?> not liable</span><?php endif; ?></div></td>
+                        <td><span class="ph-chip chip-red">Statutory</span></td>
+                        <td style="color:var(--text-muted)"><?php echo $e($sCalc); ?></td>
+                        <td style="color:var(--text-muted);white-space:nowrap"><?php echo $e($sTax); ?></td>
+                        <td class="num" style="font-size:11px;color:var(--text-subtle);white-space:nowrap">Automatic</td>
+                    </tr>
+                    <?php endforeach; ?>
+                    <tr><td colspan="5" style="background:var(--surface-sunk);font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--text-subtle);padding:7px 14px">Your pay items</td></tr>
                     <?php foreach ($catalogue as $it): ?>
                     <tr style="<?php echo $it['active'] ? '' : 'opacity:.55'; ?>">
                         <td><b style="font-weight:600"><?php echo $e($it['name']); ?></b> <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-subtle)"><?php echo $e($it['code']); ?></span>

@@ -174,7 +174,7 @@ if ($action === 'update_entry') {
     if (!$old) flashRedirect("../payroll_period.php?id={$periodId}", 'error', 'Entry not found.');
     if ($old['period_status'] !== 'Processing') flashRedirect("../payroll_period.php?id={$periodId}", 'error', 'This payroll is locked for approval.');
 
-    $tpRow = $pdo->prepare("SELECT nssf_type, use_shif FROM employee_tax_profile WHERE employee_id = ?");
+    $tpRow = $pdo->prepare("SELECT nssf_type, use_shif, housing_levy_applies FROM employee_tax_profile WHERE employee_id = ?");
     $tpRow->execute([$old['employee_id']]);
     $prof = $tpRow->fetch() ?: [];
 
@@ -192,6 +192,7 @@ if ($action === 'update_entry') {
         'mortgage_interest'   => pf('mortgage_interest'),
         'nssf_type'           => $prof['nssf_type'] ?? 'new',
         'use_shif'            => (bool)($prof['use_shif'] ?? 1),
+        'housing_levy_applies' => (bool)($prof['housing_levy_applies'] ?? 1),
     ], pd('notes') ?: null);
     logAction($pdo, 'update', 'payroll', $entryId, 'Payroll entry adjusted by hand');
     flashRedirect("../payroll_period.php?id={$periodId}", 'success', 'Entry updated and recalculated.');
@@ -578,22 +579,23 @@ if ($action === 'save_tax_profile') {
             (employee_id, kra_pin, nssf_number, shif_number,
              house_allowance, transport_allowance, medical_allowance, other_allowances,
              helb_amount, loan_amount, insurance_premiums, mortgage_interest,
-             nssf_type, use_shif)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+             nssf_type, use_shif, housing_levy_applies)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
          ON DUPLICATE KEY UPDATE
             kra_pin=VALUES(kra_pin), nssf_number=VALUES(nssf_number), shif_number=VALUES(shif_number),
             house_allowance=VALUES(house_allowance), transport_allowance=VALUES(transport_allowance),
             medical_allowance=VALUES(medical_allowance), other_allowances=VALUES(other_allowances),
             helb_amount=VALUES(helb_amount), loan_amount=VALUES(loan_amount),
             insurance_premiums=VALUES(insurance_premiums), mortgage_interest=VALUES(mortgage_interest),
-            nssf_type=VALUES(nssf_type), use_shif=VALUES(use_shif)"
+            nssf_type=VALUES(nssf_type), use_shif=VALUES(use_shif), housing_levy_applies=VALUES(housing_levy_applies)"
     )->execute([
         $empId, strtoupper(pd('kra_pin')), pd('nssf_number'), pd('shif_number'),
         pf('house_allowance'), pf('transport_allowance'), pf('medical_allowance'), pf('other_allowances'),
         pf('helb_amount'), pf('loan_amount'), pf('insurance_premiums'), pf('mortgage_interest'),
         pd('nssf_type', 'new') === 'old' ? 'old' : 'new', pd('use_shif', '1') === '1' ? 1 : 0,
+        pd('housing_levy_applies', '1') === '0' ? 0 : 1,
     ]);
-    logAction($pdo, 'update', 'hr', $empId, 'Tax profile updated');
+    logAction($pdo, 'update', 'hr', $empId, 'Tax profile updated' . (pd('housing_levy_applies', '1') === '0' ? ' — not liable for the Housing Levy' : ''));
     flashRedirect(payrollBack('hr.php'), 'success', 'Tax profile saved');
 }
 
