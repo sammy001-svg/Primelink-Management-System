@@ -139,6 +139,20 @@ if ($depositLeaseId && $role !== 'tenant') {
 require_once __DIR__ . '/includes/settings.php';
 $currency = getSetting($pdo, 'currency_symbol', 'KSh');
 
+// ── Condition reports: move-in before occupation, move-out on vacating ──
+require_once __DIR__ . '/includes/inspections.php';
+ensureInspectionSchema($pdo);
+$inByLease   = inspectionsByLease($pdo);
+$inByTenancy = inspectionsByTenancy($pdo);
+$inStillIn   = [];
+foreach ($leases as $_l) if ($_l['status'] === 'Active') $inStillIn[$_l['tenant_id'] . '|' . $_l['unit_id']] = true;
+$inspCanEdit = in_array($role, ['admin', 'staff'], true) && inspectionCanEdit($pdo);
+$newLeaseId  = trim((string)($_GET['inspect_lease'] ?? ''));
+$promptMoveIn = false;   // a lease just created, with no move-in report yet
+if ($newLeaseId && $inspCanEdit) {
+    foreach ($leases as $_l) if ($_l['id'] === $newLeaseId) $promptMoveIn = !inspectionForLease($_l, $inByLease, $inByTenancy, 'move_in');
+}
+
 include __DIR__ . '/includes/header.php';
 include __DIR__ . '/includes/sidebar.php';
 ?>
@@ -161,6 +175,13 @@ include __DIR__ . '/includes/sidebar.php';
     ?>
     <div class="p-4 bg-green-500/10 border border-green-500/20 text-green-600 dark:text-green-400 rounded-2xl font-bold text-sm">
         <?php echo $toastMsg; ?>
+    </div>
+    <?php endif; ?>
+
+    <?php if ($promptMoveIn): ?>
+    <div class="p-4 rounded-2xl text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3" style="background:rgba(37,99,235,.07);border:1px solid rgba(37,99,235,.2);color:#1d4ed8">
+        <div><b>Next: the move-in inspection.</b> Record the unit's condition room by room, with photos, before the tenant moves in. It is the evidence used when they vacate.</div>
+        <a href="inspections.php?new=<?php echo htmlspecialchars(urlencode($newLeaseId)); ?>&as=move_in" class="btn-primary whitespace-nowrap">Start move-in inspection</a>
     </div>
     <?php endif; ?>
 
@@ -203,6 +224,7 @@ include __DIR__ . '/includes/sidebar.php';
                         <th>Monthly Rent</th>
                         <th>Renewal</th>
                         <th>Document</th>
+                        <th>Condition</th>
                         <th>Status</th>
                         <th>Deposit</th>
                         <th class="text-right">Actions</th>
@@ -268,6 +290,27 @@ include __DIR__ . '/includes/sidebar.php';
                                     View Digital
                                 </a>
                             <?php endif; ?>
+                        </td>
+                        <td>
+                            <?php
+                            $mi = inspectionForLease($lease, $inByLease, $inByTenancy, 'move_in');
+                            $mo = inspectionForLease($lease, $inByLease, $inByTenancy, 'move_out');
+                            $vacated = ($isTerminated || $isExpired) && empty($inStillIn[$lease['tenant_id'] . '|' . $lease['unit_id']]);
+                            $chipCls = fn($r) => $r['status'] === 'Completed' ? 'bg-green-500/10 text-green-600' : 'bg-orange-500/10 text-orange-600';
+                            ?>
+                            <div class="flex flex-col items-start gap-1">
+                                <?php if ($mi): ?>
+                                <a href="inspection.php?id=<?php echo htmlspecialchars(urlencode($mi['id'])); ?>" class="px-2 py-0.5 rounded-md text-[10px] font-black uppercase whitespace-nowrap <?php echo $chipCls($mi); ?>" title="Move-in inspection, <?php echo htmlspecialchars(date('j M Y', strtotime($mi['inspection_date']))); ?>">Move-in <?php echo $mi['status'] === 'Completed' ? '✓' : '· draft'; ?></a>
+                                <?php elseif ($inspCanEdit && !$isTerminated): ?>
+                                <a href="inspections.php?new=<?php echo htmlspecialchars(urlencode($lease['id'])); ?>&as=move_in" class="px-2 py-0.5 rounded-md text-[10px] font-black uppercase whitespace-nowrap bg-blue-500/10 text-blue-600 hover:bg-blue-500 hover:text-white transition-colors">+ Move-in</a>
+                                <?php endif; ?>
+                                <?php if ($mo): ?>
+                                <a href="inspection.php?id=<?php echo htmlspecialchars(urlencode($mo['id'])); ?>" class="px-2 py-0.5 rounded-md text-[10px] font-black uppercase whitespace-nowrap <?php echo $chipCls($mo); ?>" title="Move-out inspection<?php echo (float)$mo['damages_total'] > 0 ? ' — damages ' . htmlspecialchars($currency . ' ' . number_format((float)$mo['damages_total'], 2)) : ''; ?>">Move-out <?php echo $mo['status'] === 'Completed' ? '✓' : '· draft'; ?></a>
+                                <?php elseif ($inspCanEdit && $vacated): ?>
+                                <a href="inspections.php?new=<?php echo htmlspecialchars(urlencode($lease['id'])); ?>&as=move_out" class="px-2 py-0.5 rounded-md text-[10px] font-black uppercase whitespace-nowrap bg-orange-500/10 text-orange-600 hover:bg-orange-500 hover:text-white transition-colors">+ Move-out</a>
+                                <?php endif; ?>
+                                <?php if (!$mi && !$mo && !$inspCanEdit): ?><span class="text-[10px] text-slate-300">—</span><?php endif; ?>
+                            </div>
                         </td>
                         <td><span class="badge <?php echo $statusBadge; ?>"><?php echo $statusText; ?></span></td>
                         <td>
@@ -513,6 +556,7 @@ include __DIR__ . '/includes/sidebar.php';
                                 oninput="recalcDeposit()" class="form-input text-sm py-2.5">
                         </div>
                     </div>
+                    <div id="dep_insp_hint" class="text-[11.5px] font-semibold px-3 py-2 rounded-xl" style="display:none"></div>
                     <div class="grid grid-cols-2 gap-3">
                         <div class="space-y-1.5">
                             <label class="text-[10px] font-black text-slate-500 uppercase tracking-widest px-1">Other Deductions</label>
@@ -585,6 +629,10 @@ foreach ($leases as $l) {
         'electricity_deposit' => (float)($l['electricity_deposit'] ?? 0),
         'goodwill'            => (float)($l['goodwill']            ?? 0),
     ];
+    // The move-out report's damage total is offered as the damages deduction
+    if ($mo = inspectionForLease($l, $inByLease, $inByTenancy, 'move_out')) {
+        $_leaseDepData[$l['id']] += ['insp_id' => $mo['id'], 'insp_ref' => inspectionRef($mo), 'insp_status' => $mo['status'], 'insp_damages' => round((float)$mo['damages_total'], 2)];
+    }
 }
 // Merge existing deposit records for pre-fill
 $_existingDep = $depositsByLease;
@@ -630,9 +678,41 @@ function openDepositModal(leaseId) {
     document.getElementById('dep_ded_other').value    = ex ? ex.deduct_other     : 0;
     document.getElementById('dep_ded_notes').value    = ex ? (ex.deduct_notes||'') : '';
     if (ex && ex.scheduled_date) document.getElementById('dep_sched_date').value = ex.scheduled_date;
+    depInspectionHint(leaseId, d, ex);
 
     recalcDeposit();
     openModal('depositRefundModal');
+}
+
+// What the move-out inspection found, and its damage total as the damages deduction
+function depInspectionHint(leaseId, d, ex) {
+    const box = document.getElementById('dep_insp_hint');
+    const dmg = document.getElementById('dep_ded_damages');
+    box.textContent = '';
+    box.style.display = 'block';
+    const link = (href, text) => { const a = document.createElement('a'); a.href = href; a.textContent = text; a.style.textDecoration = 'underline'; a.style.marginLeft = '4px'; return a; };
+    if (!d.insp_id) {
+        box.style.background = 'rgba(217,119,6,.08)'; box.style.color = '#b45309';
+        box.append('No move-out inspection yet. Inspect the unit, with photos, to support any damages charged.');
+        box.append(link('inspections.php?new=' + encodeURIComponent(leaseId) + '&as=move_out', 'Start move-out inspection'));
+        return;
+    }
+    const completed = d.insp_status === 'Completed';
+    if (completed && !ex && d.insp_damages > 0) {
+        dmg.value = d.insp_damages.toFixed(2);
+        const notes = document.getElementById('dep_ded_notes');
+        if (!notes.value) notes.value = 'Damages per move-out inspection ' + d.insp_ref;
+    }
+    box.style.background = completed ? 'rgba(37,99,235,.07)' : 'rgba(217,119,6,.08)';
+    box.style.color = completed ? '#1d4ed8' : '#b45309';
+    box.append('Move-out inspection ' + d.insp_ref + (completed ? '' : ' (draft — complete it first)') + ': damages charged to the tenant ' + fmt(d.insp_damages) + '.');
+    if (completed && Math.abs((parseFloat(dmg.value) || 0) - d.insp_damages) > 0.004) {
+        const use = document.createElement('button');
+        use.type = 'button'; use.textContent = 'Use this amount'; use.style.textDecoration = 'underline'; use.style.marginLeft = '4px'; use.style.fontWeight = '700';
+        use.onclick = () => { dmg.value = d.insp_damages.toFixed(2); recalcDeposit(); use.remove(); };
+        box.append(use);
+    }
+    box.append(link('inspection.php?id=' + encodeURIComponent(d.insp_id), 'View report'));
 }
 
 function recalcDeposit() {

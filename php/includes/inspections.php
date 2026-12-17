@@ -218,6 +218,30 @@ function inspectionsByLease(PDO $pdo): array {
 }
 
 /** The completed move-in report a move-out is compared with. */
+/** The latest report of each kind per tenancy (tenant and unit), so a renewed lease keeps its move-in report. */
+function inspectionsByTenancy(PDO $pdo): array {
+    $out = [];
+    try {
+        foreach ($pdo->query("SELECT id, lease_id, tenant_id, unit_id, kind, status, inspection_date, damages_total FROM unit_inspections ORDER BY inspection_date, created_at")->fetchAll() as $r) {
+            $out[$r['tenant_id'] . '|' . $r['unit_id']][$r['kind']] = $r;
+        }
+    } catch (PDOException $e) {}
+    return $out;
+}
+
+/** The move-in or move-out report that belongs to a lease: its own, else its tenancy's (a move-out only from this lease's start). */
+function inspectionForLease(array $lease, array $byLease, array $byTenancy, string $kind): ?array {
+    if (!empty($byLease[$lease['id']][$kind])) return $byLease[$lease['id']][$kind];
+    $both = $byTenancy[($lease['tenant_id'] ?? '') . '|' . ($lease['unit_id'] ?? '')] ?? [];
+    $t    = $both[$kind] ?? null;
+    if (!$t) return null;
+    $start = (string)($lease['start_date'] ?? '');
+    if ($kind === 'move_out' && $start !== '' && $t['inspection_date'] < $start) return null;
+    // A tenant who left and came back starts a new tenancy: the old move-in does not carry over
+    if ($kind === 'move_in' && !empty($both['move_out']) && $both['move_out']['inspection_date'] >= $t['inspection_date'] && $start !== '' && $start >= $both['move_out']['inspection_date']) return null;
+    return $t;
+}
+
 function inspectionBaseline(PDO $pdo, ?string $leaseId, ?string $unitId): ?array {
     try {
         if ($leaseId) {

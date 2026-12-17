@@ -40,7 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $tuid = $tu->fetchColumn();
             if ($tuid) createNotification($pdo, $tuid, 'Lease Created', "Your tenancy agreement has been created, effective {$start_date}.", 'success');
 
-            $redirect = $_POST['redirect'] ?? '../leases.php?success=created';
+            $redirect = $_POST['redirect'] ?? '../leases.php?success=created&inspect_lease=' . urlencode($id);   // prompts the move-in inspection
             header("Location: " . $redirect);
             exit();
         } catch (PDOException $e) {

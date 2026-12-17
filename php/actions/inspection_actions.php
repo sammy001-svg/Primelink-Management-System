@@ -7,11 +7,13 @@
  *   complete    lock the report (every line rated), with the tenant's acknowledgement
  *   reopen      unlock a completed report (admins)
  *   delete      a draft, with its photos
+ *   tenant_ack  the tenant, signed in, confirms a completed report or disputes it
  */
 
 require_once __DIR__ . '/../includes/auth.php';
-requireRole(['admin', 'staff']);
+requireLogin();
 require_once __DIR__ . '/../includes/audit.php';
+require_once __DIR__ . '/../includes/notify.php';
 require_once __DIR__ . '/../includes/inspections.php';
 ensureInspectionSchema($pdo);
 
@@ -26,6 +28,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST) && (int)($_SERVER['CO
     $back = !empty($_GET['id']) ? '../inspection.php?id=' . urlencode((string)$_GET['id']) : '../inspections.php';
     inBack($back, 'error', 'The photos were too large to send in one go. Add fewer at a time.');
 }
+
+/* ── The tenant's own confirmation, from their login ───────────────────── */
+if (($_SESSION['role'] ?? '') === 'tenant') {
+    $insp = inspectionFind($pdo, inPost('id'));
+    if (!$insp || inPost('action') !== 'tenant_ack' || (string)$insp['tenant_user_id'] !== (string)($_SESSION['user_id'] ?? '')) {
+        inBack('../dashboard.php', 'error', 'Inspection not found.');
+    }
+    $back = '../inspection.php?id=' . urlencode($insp['id']);
+    if ($insp['status'] !== 'Completed') inBack($back, 'error', 'The report can be confirmed once the inspector has completed it.');
+    if (!empty($insp['tenant_ack_at'])) inBack($back, 'error', 'You have already confirmed this report.');
+    $comment = mb_substr(inPost('tenant_comment'), 0, 2000);
+    $agree   = inPost('decision') === 'agree';
+    if (!$agree && $comment === '') inBack($back, 'error', 'Say what you disagree with, so the property manager can look at it.');
+    $name = mb_substr(auditActorName($pdo), 0, 150);
+    $text = trim(((string)$insp['tenant_comment'] !== '' ? $insp['tenant_comment'] . "\n" : '') . ($comment !== '' ? ($agree ? '' : 'Disputed: ') . $comment . ' (' . $name . ', ' . date('j M Y') . ')' : ''));
+    $pdo->prepare("UPDATE unit_inspections SET tenant_comment = ?, tenant_ack_name = " . ($agree ? '?' : 'tenant_ack_name') . ", tenant_ack_at = " . ($agree ? 'NOW()' : 'tenant_ack_at') . " WHERE id = ?")
+        ->execute($agree ? [$text ?: null, $name, $insp['id']] : [$text ?: null, $insp['id']]);
+    $what = INSPECTION_KINDS[$insp['kind']] . ' ' . inspectionRef($insp) . " (unit {$insp['unit_number']})";
+    logAction($pdo, $agree ? 'inspection_confirmed' : 'inspection_disputed', 'Inspections', $insp['id'], ($agree ? 'Tenant confirmed ' : 'Tenant disputed ') . $what . ($comment !== '' ? ': ' . $comment : ''));
+    notifyAllStaff($pdo, $agree ? 'Inspection confirmed' : 'Inspection disputed', "{$insp['tenant_name']} " . ($agree ? 'confirmed' : 'disputed') . " the $what" . ($comment !== '' ? ': ' . mb_substr($comment, 0, 160) : '.'), $agree ? 'success' : 'warning');
+    inBack($back, 'success', $agree ? 'Thank you — you have confirmed the report.' : 'Your comments were sent to the property manager.');
+}
+
+requireRole(['admin', 'staff']);
 if (!inspectionCanEdit($pdo)) inBack('../inspections.php', 'error', 'Changing inspections needs the Leases edit permission.');
 
 $action = inPost('action');
@@ -42,10 +68,9 @@ if ($action === 'create') {
     if (!$lease) inBack('../inspections.php', 'error', 'Choose the lease to inspect.');
 
     // One move-in and one move-out per tenancy: open the one already started
-    if ($kind !== 'routine') {
-        $ex = $pdo->prepare("SELECT id FROM unit_inspections WHERE lease_id = ? AND kind = ? LIMIT 1");
-        $ex->execute([$lease['id'], $kind]);
-        if ($id = $ex->fetchColumn()) inBack('../inspection.php?id=' . urlencode((string)$id), 'success', 'This tenancy already has a ' . strtolower(INSPECTION_KINDS[$kind]) . ' — opened it.');
+    // (a renewed lease shares its tenancy's move-in report)
+    if ($kind !== 'routine' && ($found = inspectionForLease($lease, inspectionsByLease($pdo), inspectionsByTenancy($pdo), $kind))) {
+        inBack('../inspection.php?id=' . urlencode((string)$found['id']), 'success', 'This tenancy already has a ' . strtolower(INSPECTION_KINDS[$kind]) . ' — opened it.');
     }
 
     $baseline = $kind === 'move_in' ? null : inspectionBaseline($pdo, $lease['id'], $lease['unit_id']);
@@ -90,13 +115,20 @@ if ($action === 'save' || $action === 'complete') {
 
     $pdo->beginTransaction();
     try {
+        // The details sent; a field left out keeps what it had
+        $sent = fn(string $k, $v) => array_key_exists($k, $_POST) ? $v : $insp[$k];
         $pdo->prepare("UPDATE unit_inspections SET inspection_date = ?, inspector_name = ?, tenant_present = ?, electricity_reading = ?, water_reading = ?,
                               keys_note = ?, overall_condition = ?, general_notes = ?, tenant_ack_name = ?, tenant_comment = ? WHERE id = ?")
             ->execute([preg_match('/^\d{4}-\d{2}-\d{2}$/', inPost('inspection_date')) ? inPost('inspection_date') : $insp['inspection_date'],
-                       mb_substr(inPost('inspector_name'), 0, 150) ?: null, inPost('tenant_present') === '1' ? 1 : 0,
-                       mb_substr(inPost('electricity_reading'), 0, 60) ?: null, mb_substr(inPost('water_reading'), 0, 60) ?: null,
-                       mb_substr(inPost('keys_note'), 0, 255) ?: null, array_key_exists(inPost('overall_condition'), INSPECTION_RATINGS) ? inPost('overall_condition') : null,
-                       inPost('general_notes') ?: null, mb_substr(inPost('tenant_ack_name'), 0, 150) ?: null, inPost('tenant_comment') ?: null, $insp['id']]);
+                       $sent('inspector_name', mb_substr(inPost('inspector_name'), 0, 150) ?: null),
+                       array_key_exists('inspector_name', $_POST) ? (inPost('tenant_present') === '1' ? 1 : 0) : (int)$insp['tenant_present'],   // a checkbox is only sent when ticked
+                       $sent('electricity_reading', mb_substr(inPost('electricity_reading'), 0, 60) ?: null),
+                       $sent('water_reading', mb_substr(inPost('water_reading'), 0, 60) ?: null),
+                       $sent('keys_note', mb_substr(inPost('keys_note'), 0, 255) ?: null),
+                       $sent('overall_condition', array_key_exists(inPost('overall_condition'), INSPECTION_RATINGS) ? inPost('overall_condition') : null),
+                       $sent('general_notes', inPost('general_notes') ?: null),
+                       $sent('tenant_ack_name', mb_substr(inPost('tenant_ack_name'), 0, 150) ?: null),
+                       $sent('tenant_comment', inPost('tenant_comment') ?: null), $insp['id']]);
 
         $upd = $pdo->prepare("UPDATE unit_inspection_items SET condition_rating = ?, notes = ?, damage_cost = ?, charge_tenant = ? WHERE id = ? AND inspection_id = ?");
         foreach ($posted as $itemId => $v) {
@@ -109,13 +141,21 @@ if ($action === 'save' || $action === 'complete') {
 
         // A new line
         if (inPost('new_item') !== '') {
-            $area = inPost('new_area') !== '' ? mb_substr(inPost('new_area'), 0, 80) : 'Other';
-            $max  = $items ? max(array_column($items, 'sort_order')) + 1 : 0;
-            // Keep it with its area
-            foreach ($items as $it) if ($it['area'] === $area) $max = max($max, (int)$it['sort_order']);
-            $pdo->prepare("UPDATE unit_inspection_items SET sort_order = sort_order + 1 WHERE inspection_id = ? AND sort_order > ?")->execute([$insp['id'], $max]);
+            $area  = inPost('new_area') !== '' ? mb_substr(inPost('new_area'), 0, 80) : 'Other';
+            $after = null;   // the last line of the same room, matched without regard to case
+            foreach ($items as $it) {
+                if (mb_strtolower($it['area']) !== mb_strtolower($area)) continue;
+                $area  = $it['area'];
+                $after = max($after ?? PHP_INT_MIN, (int)$it['sort_order']);
+            }
+            if ($after === null) {
+                $pos = $items ? max(array_map('intval', array_column($items, 'sort_order'))) + 1 : 0;   // a new room goes at the end
+            } else {
+                $pos = $after + 1;
+                $pdo->prepare("UPDATE unit_inspection_items SET sort_order = sort_order + 1 WHERE inspection_id = ? AND sort_order > ?")->execute([$insp['id'], $after]);
+            }
             $pdo->prepare("INSERT INTO unit_inspection_items (id, inspection_id, area, item, sort_order) VALUES (?, ?, ?, ?, ?)")
-                ->execute([generateUUID(), $insp['id'], $area, mb_substr(inPost('new_item'), 0, 120), $max + 1]);
+                ->execute([generateUUID(), $insp['id'], $area, mb_substr(inPost('new_item'), 0, 120), $pos]);
             $notes[] = 'line added';
         }
         // A line removed
@@ -177,6 +217,10 @@ if ($action === 'save' || $action === 'complete') {
         $pdo->prepare("UPDATE unit_inspections SET status = 'Completed', completed_at = NOW(), completed_by = ?, tenant_ack_at = " . ($ack ? 'NOW()' : 'NULL') . " WHERE id = ?")
             ->execute([$userId, $insp['id']]);
         $again = inspectionFind($pdo, $insp['id']);
+        if (!$ack && !empty($insp['tenant_user_id'])) {
+            createNotification($pdo, (string)$insp['tenant_user_id'], INSPECTION_KINDS[$insp['kind']] . ' report ready',
+                "The condition report for unit {$insp['unit_number']} is ready. Open your lease to review the photos and confirm it, or tell us what you disagree with.", 'info');
+        }
         logAction($pdo, 'inspection_completed', 'Inspections', $insp['id'], INSPECTION_KINDS[$insp['kind']] . " completed for {$insp['tenant_name']}, unit {$insp['unit_number']}"
             . ((float)$again['damages_total'] > 0 ? ' — damages charged KSh ' . number_format((float)$again['damages_total'], 2) : ''));
         inBack($back, 'success', 'Report completed and locked.' . ($insp['kind'] === 'move_out' && (float)$again['damages_total'] > 0

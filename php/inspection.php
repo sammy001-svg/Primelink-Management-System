@@ -22,6 +22,7 @@ if (!$insp || !inspectionCanView($pdo, $insp)) {
 
 $e        = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 $canEdit  = inspectionCanEdit($pdo);
+$isTenant = ($_SESSION['role'] ?? '') === 'tenant';
 $locked   = $insp['status'] === 'Completed';
 $editable = $canEdit && !$locked;
 $items    = inspectionItems($pdo, $insp['id']);
@@ -214,6 +215,7 @@ $areaNames = array_keys($areas);
 .iv-ready { font-size:11px; color:#047857; font-weight:600; margin-left:6px; }
 .iv-base { font-size:12px; color:var(--text-muted); }
 .iv-dmg { display:flex; gap:8px; align-items:center; margin-top:8px; }
+.iv-dmg[hidden] { display:none; }
 .iv-del { border:0; background:none; color:var(--text-subtle); font-size:11px; cursor:pointer; padding:2px 0; }
 .iv-del:hover { color:#dc2626; }
 .iv-bar { position:sticky; bottom:12px; z-index:20; display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 16px; border-radius:14px;
@@ -227,14 +229,16 @@ $areaNames = array_keys($areas);
     <input type="hidden" name="action" value="save">
     <input type="hidden" name="id" value="<?php echo $e($insp['id']); ?>">
     <fieldset <?php echo $editable ? '' : 'disabled'; ?> style="border:0;padding:0;margin:0;min-width:0" class="space-y-5">
+    <!-- Enter in a field saves, rather than pressing the first photo's remove button -->
+    <button type="submit" tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden">Save</button>
 
     <div class="ph-head">
         <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4 relative" style="z-index:1">
             <div>
-                <a href="<?php echo $canEdit ? 'inspections.php' : 'dashboard.php'; ?>" class="back">← Inspections</a>
+                <a href="<?php echo in_array($_SESSION['role'] ?? '', ['admin', 'staff'], true) ? 'inspections.php' : 'leases.php'; ?>" class="back">← <?php echo in_array($_SESSION['role'] ?? '', ['admin', 'staff'], true) ? 'Inspections' : 'My lease'; ?></a>
                 <h1><?php echo $e($title); ?></h1>
                 <div class="meta">
-                    <span class="ph-chip <?php echo $locked ? 'chip-green' : 'chip-orange'; ?>" style="background:rgba(255,255,255,.08)"><?php echo $locked ? 'Completed' : 'Draft'; ?></span>
+                    <span class="ph-chip" style="background:<?php echo $locked ? '#16a34a' : '#f59e0b'; ?>;color:<?php echo $locked ? '#fff' : '#1c1917'; ?>"><?php echo $locked ? 'Completed' : 'Draft'; ?></span>
                     · <b><?php echo $e($where ?: 'Unit'); ?></b> · <?php echo $e($insp['tenant_name'] ?: 'No tenant'); ?> · <?php echo $e($ref); ?>
                 </div>
             </div>
@@ -253,6 +257,9 @@ $areaNames = array_keys($areas);
         </div>
     </div>
 
+    <?php if (!empty($_GET['success'])): ?><div class="ph-flash ok"><?php echo $e($_GET['success']); ?></div><?php endif; ?>
+    <?php if (!empty($_GET['error'])): ?><div class="ph-flash bad"><?php echo $e($_GET['error']); ?></div><?php endif; ?>
+
     <?php if ($base): ?>
     <div class="ph-flash" style="background:rgba(37,99,235,.07);color:#1d4ed8;border:1px solid rgba(37,99,235,.18)">
         Compared with the move-in report <a href="inspection.php?id=<?php echo $e(urlencode($base['id'])); ?>" target="_blank" style="text-decoration:underline"><?php echo $e(inspectionRef($base)); ?></a>
@@ -266,19 +273,19 @@ $areaNames = array_keys($areas);
     <div class="ph-card">
         <div class="ph-card-h"><div><div class="ph-card-t">Details</div><div class="ph-card-s">When, who, meter readings and keys</div></div></div>
         <div class="p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div><label class="form-label">Date of inspection</label><input type="date" name="inspection_date" class="field-input" value="<?php echo $e($insp['inspection_date']); ?>"></div>
-            <div><label class="form-label">Inspected by</label><input name="inspector_name" class="field-input" maxlength="150" value="<?php echo $e($insp['inspector_name']); ?>"></div>
-            <div><label class="form-label">Electricity meter reading</label><input name="electricity_reading" class="field-input" maxlength="60" value="<?php echo $e($insp['electricity_reading']); ?>" placeholder="<?php echo $base && $base['electricity_reading'] ? 'At move-in: ' . $e($base['electricity_reading']) : 'e.g. 04512.6 kWh'; ?>"></div>
-            <div><label class="form-label">Water meter reading</label><input name="water_reading" class="field-input" maxlength="60" value="<?php echo $e($insp['water_reading']); ?>" placeholder="<?php echo $base && $base['water_reading'] ? 'At move-in: ' . $e($base['water_reading']) : 'e.g. 00231 m³'; ?>"></div>
-            <div class="sm:col-span-2"><label class="form-label"><?php echo $isOut ? 'Keys returned' : 'Keys handed over'; ?></label><input name="keys_note" class="field-input" maxlength="255" value="<?php echo $e($insp['keys_note']); ?>" placeholder="<?php echo $base && $base['keys_note'] ? 'At move-in: ' . $e($base['keys_note']) : 'e.g. 2 door keys, 1 padlock key, 1 gate remote'; ?>"></div>
+            <div><label class="ph-label">Date of inspection</label><input type="date" name="inspection_date" class="field-input" value="<?php echo $e($insp['inspection_date']); ?>"></div>
+            <div><label class="ph-label">Inspected by</label><input name="inspector_name" class="field-input" maxlength="150" value="<?php echo $e($insp['inspector_name']); ?>"></div>
+            <div><label class="ph-label">Electricity meter reading</label><input name="electricity_reading" class="field-input" maxlength="60" value="<?php echo $e($insp['electricity_reading']); ?>" placeholder="<?php echo $base && $base['electricity_reading'] ? 'At move-in: ' . $e($base['electricity_reading']) : 'e.g. 04512.6 kWh'; ?>"></div>
+            <div><label class="ph-label">Water meter reading</label><input name="water_reading" class="field-input" maxlength="60" value="<?php echo $e($insp['water_reading']); ?>" placeholder="<?php echo $base && $base['water_reading'] ? 'At move-in: ' . $e($base['water_reading']) : 'e.g. 00231 m³'; ?>"></div>
+            <div class="sm:col-span-2"><label class="ph-label"><?php echo $isOut ? 'Keys returned' : 'Keys handed over'; ?></label><input name="keys_note" class="field-input" maxlength="255" value="<?php echo $e($insp['keys_note']); ?>" placeholder="<?php echo $base && $base['keys_note'] ? 'At move-in: ' . $e($base['keys_note']) : 'e.g. 2 door keys, 1 padlock key, 1 gate remote'; ?>"></div>
             <div>
-                <label class="form-label">Overall condition</label>
+                <label class="ph-label">Overall condition</label>
                 <select name="overall_condition" class="field-input"><option value="">—</option><?php foreach (INSPECTION_RATINGS as $k => [$l]): if ($k === 'NA' || $k === 'Missing') continue; ?><option value="<?php echo $k; ?>" <?php echo $insp['overall_condition'] === $k ? 'selected' : ''; ?>><?php echo $e($l); ?></option><?php endforeach; ?></select>
             </div>
             <div class="flex items-end pb-2"><label class="flex items-center gap-2 text-[13px]" style="color:var(--text)"><input type="checkbox" name="tenant_present" value="1" <?php echo (int)$insp['tenant_present'] ? 'checked' : ''; ?>> Tenant present</label></div>
-            <div class="sm:col-span-2 lg:col-span-4"><label class="form-label">General notes</label><textarea name="general_notes" rows="2" class="field-input" placeholder="Anything that applies to the whole unit — cleanliness, smells, pests, appliances left"><?php echo $e($insp['general_notes']); ?></textarea></div>
+            <div class="sm:col-span-2 lg:col-span-4"><label class="ph-label">General notes</label><textarea name="general_notes" rows="2" class="field-input" placeholder="Anything that applies to the whole unit — cleanliness, smells, pests, appliances left"><?php echo $e($insp['general_notes']); ?></textarea></div>
             <div class="sm:col-span-2 lg:col-span-4">
-                <div class="form-label">General photos</div>
+                <div class="ph-label">General photos</div>
                 <div class="iv-thumbs">
                     <?php foreach ($photos[''] ?? [] as $p): ?>
                     <div class="iv-thumb"><img src="<?php echo $e($img($p)); ?>" data-full="<?php echo $e($img($p, false)); ?>" alt="General photo" loading="lazy">
@@ -308,7 +315,7 @@ $areaNames = array_keys($areas);
             </div>
             <?php if ($base): ?>
             <div class="iv-base">
-                <div class="form-label" style="margin-bottom:4px">At move-in</div>
+                <div class="ph-label" style="margin-bottom:4px">At move-in</div>
                 <?php echo $chip($b['condition_rating'] ?? null); ?>
                 <?php if (!empty($b['notes'])): ?><div class="mt-1"><?php echo $e($b['notes']); ?></div><?php endif; ?>
                 <?php if ($b && !empty($basePhotos[$b['id']])): ?><div class="iv-thumbs"><?php foreach ($basePhotos[$b['id']] as $p): ?><div class="iv-thumb" style="width:48px;height:48px"><img src="<?php echo $e($img($p)); ?>" data-full="<?php echo $e($img($p, false)); ?>" alt="At move-in" loading="lazy"></div><?php endforeach; ?></div><?php endif; ?>
@@ -348,9 +355,9 @@ $areaNames = array_keys($areas);
     <div class="ph-card p-5">
         <div class="ph-card-t mb-3">Add a line</div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-            <div><label class="form-label">Area</label><input name="new_area" class="field-input" list="ivAreas" placeholder="e.g. Kitchen, Store, Garden"></div>
+            <div><label class="ph-label">Area</label><input name="new_area" class="field-input" list="ivAreas" placeholder="e.g. Kitchen, Store, Garden"></div>
             <datalist id="ivAreas"><?php foreach ($areaNames as $a): ?><option value="<?php echo $e($a); ?>"><?php endforeach; ?></datalist>
-            <div><label class="form-label">Item</label><input name="new_item" class="field-input" placeholder="e.g. Fridge, Curtains, Water tank"></div>
+            <div><label class="ph-label">Item</label><input name="new_item" class="field-input" placeholder="e.g. Fridge, Curtains, Water tank"></div>
             <div><button type="submit" class="btn-ghost w-full">Add line</button></div>
         </div>
     </div>
@@ -379,23 +386,25 @@ $areaNames = array_keys($areas);
     </div>
     <?php endif; ?>
 
-    <!-- Tenant's confirmation -->
+    <!-- Tenant's confirmation (on the inspector's device; a tenant signed in confirms below) -->
+    <?php if (!$isTenant): ?>
     <div class="ph-card">
         <div class="ph-card-h"><div><div class="ph-card-t">Tenant's confirmation</div><div class="ph-card-s">Hand the device to the tenant to check the report and confirm it, or note why they did not.</div></div></div>
         <div class="p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div><label class="form-label">Tenant's full name</label><input name="tenant_ack_name" class="field-input" maxlength="150" value="<?php echo $e($insp['tenant_ack_name'] ?: ($editable ? '' : '')); ?>" placeholder="<?php echo $e($insp['tenant_name']); ?>"></div>
+            <div><label class="ph-label">Tenant's full name</label><input name="tenant_ack_name" class="field-input" maxlength="150" value="<?php echo $e($insp['tenant_ack_name'] ?: ($editable ? '' : '')); ?>" placeholder="<?php echo $e($insp['tenant_name']); ?>"></div>
             <div class="flex items-end pb-2"><label class="flex items-start gap-2 text-[13px]" style="color:var(--text)"><input type="checkbox" name="tenant_ack" value="1" class="mt-0.5" <?php echo !empty($insp['tenant_ack_at']) ? 'checked' : ''; ?>> I have checked this report and it is a true record of the unit's condition.</label></div>
-            <div class="sm:col-span-2"><label class="form-label">Tenant's comments (optional)</label><textarea name="tenant_comment" rows="2" class="field-input" placeholder="Anything the tenant disagrees with or wants noted"><?php echo $e($insp['tenant_comment']); ?></textarea></div>
+            <div class="sm:col-span-2"><label class="ph-label">Tenant's comments (optional)</label><textarea name="tenant_comment" rows="2" class="field-input" placeholder="Anything the tenant disagrees with or wants noted"><?php echo $e($insp['tenant_comment']); ?></textarea></div>
             <?php if (!empty($insp['tenant_ack_at'])): ?><div class="sm:col-span-2 text-[12px]" style="color:#15803d">Confirmed by <?php echo $e($insp['tenant_ack_name']); ?> on <?php echo $e(date('j M Y, H:i', strtotime($insp['tenant_ack_at']))); ?>.</div><?php endif; ?>
         </div>
     </div>
+    <?php endif; ?>
     </fieldset>
 
     <?php if ($editable): ?>
     <div class="iv-bar">
         <span class="text-[12.5px]" style="color:var(--text-muted)"><b style="color:var(--text)"><?php echo $rated; ?> of <?php echo count($items); ?></b> rated<?php echo $charges ? ' · damage ' . $e($currency . ' ' . number_format($damages, 2)) : ''; ?> · photos upload when you save</span>
         <div class="flex gap-2">
-            <button type="submit" class="btn-ghost" name="delete_draft" formaction="actions/inspection_actions.php" onclick="this.form.action.value='delete'" formnovalidate data-confirm="The draft and its photos are deleted." data-confirm-title="Delete this draft?" data-confirm-ok="Delete" style="color:#b91c1c">Delete draft</button>
+            <button type="submit" class="btn-ghost" name="action" value="delete" formnovalidate data-confirm="The draft and its photos are deleted." data-confirm-title="Delete this draft?" data-confirm-ok="Delete" style="color:#b91c1c">Delete draft</button>
             <button type="submit" class="btn-ghost">Save</button>
             <button type="submit" name="action" value="complete" class="btn-primary" data-confirm="The report is locked once completed. Every line must be rated." data-confirm-title="Complete this report?" data-confirm-ok="Complete" data-confirm-tone="primary">Complete report</button>
         </div>
@@ -406,6 +415,31 @@ $areaNames = array_keys($areas);
     </div>
     <?php endif; ?>
 </form>
+
+<?php if ($isTenant): ?>
+<!-- The tenant reviews the report from their own login -->
+<div class="ph-card mt-5">
+    <div class="ph-card-h"><div><div class="ph-card-t">Your confirmation</div><div class="ph-card-s">Check each room and the photos. Confirm the report, or tell us what you disagree with.</div></div></div>
+    <div class="p-5">
+        <?php if (!empty($insp['tenant_comment'])): ?><div class="text-[12.5px] mb-3" style="color:var(--text-muted)"><b style="color:var(--text)">Comments on file:</b><br><?php echo nl2br($e($insp['tenant_comment'])); ?></div><?php endif; ?>
+        <?php if (!empty($insp['tenant_ack_at'])): ?>
+        <div class="ph-flash ok">You confirmed this report on <?php echo $e(date('j M Y, H:i', strtotime($insp['tenant_ack_at']))); ?>.</div>
+        <?php elseif (!$locked): ?>
+        <div class="text-[13px]" style="color:var(--text-muted)">The inspector is still completing this report. You can confirm it once it is finished.</div>
+        <?php else: ?>
+        <form method="POST" action="actions/inspection_actions.php?id=<?php echo $e(urlencode($insp['id'])); ?>" class="space-y-3">
+            <input type="hidden" name="action" value="tenant_ack">
+            <input type="hidden" name="id" value="<?php echo $e($insp['id']); ?>">
+            <div><label class="ph-label">Comments (needed if you disagree)</label><textarea name="tenant_comment" rows="3" class="field-input" maxlength="2000" placeholder="e.g. The crack in the bathroom tile was there when I moved in"></textarea></div>
+            <div class="flex flex-wrap gap-2 justify-end">
+                <button type="submit" name="decision" value="dispute" class="btn-ghost">I disagree — send my comments</button>
+                <button type="submit" name="decision" value="agree" class="btn-primary" data-confirm="You confirm this report is a true record of the unit's condition." data-confirm-title="Confirm the report?" data-confirm-ok="Confirm" data-confirm-tone="primary">Confirm the report</button>
+            </div>
+        </form>
+        <?php endif; ?>
+    </div>
+</div>
+<?php endif; ?>
 
 <div id="ivLightbox" onclick="this.style.display='none'"><img alt=""></div>
 <script>

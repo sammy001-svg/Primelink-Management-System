@@ -14,19 +14,8 @@ requireRole(['admin']);
 $pageTitle = "Audit Log";
 
 // Self-heal: create audit_logs if it doesn't exist yet
-try {
-    $pdo->exec("CREATE TABLE IF NOT EXISTS audit_logs (
-        id          VARCHAR(36)  NOT NULL PRIMARY KEY,
-        user_id     VARCHAR(36)  DEFAULT NULL,
-        user_name   VARCHAR(120) DEFAULT NULL,
-        action      VARCHAR(100) NOT NULL,
-        module      VARCHAR(60)  DEFAULT NULL,
-        record_id   VARCHAR(36)  DEFAULT NULL,
-        description TEXT         DEFAULT NULL,
-        ip_address  VARCHAR(45)  DEFAULT NULL,
-        created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )");
-} catch (PDOException $e) {}
+require_once __DIR__ . '/includes/audit.php';
+try { ensureAuditTable($pdo); } catch (PDOException $e) {}
 
 $perPage = 30;
 $page    = max(1, (int)($_GET['page'] ?? 1));
@@ -127,12 +116,12 @@ include __DIR__ . '/includes/sidebar.php';
     </div>
 
     <!-- Filters -->
-    <form method="GET" class="glass-card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 items-end">
-        <div class="lg:col-span-2">
+    <form method="GET" class="glass-card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4 items-end">
+        <div class="lg:col-span-3">
             <label class="form-label" for="al_q">Search</label>
             <input type="text" name="q" id="al_q" value="<?php echo $e($search); ?>" placeholder="Name, login, action, record or description…" class="field-input">
         </div>
-        <div>
+        <div class="lg:col-span-2">
             <label class="form-label" for="al_user">Person</label>
             <select name="user" id="al_user" class="field-input">
                 <option value="">Everyone</option>
@@ -142,7 +131,7 @@ include __DIR__ . '/includes/sidebar.php';
                 <?php endforeach; ?>
             </select>
         </div>
-        <div>
+        <div class="lg:col-span-2">
             <label class="form-label" for="al_module">Module</label>
             <select name="module" id="al_module" class="field-input">
                 <option value="">All modules</option>
@@ -151,14 +140,14 @@ include __DIR__ . '/includes/sidebar.php';
                 <?php endforeach; ?>
             </select>
         </div>
-        <div>
+        <div class="lg:col-span-3">
             <label class="form-label">From – to</label>
             <div class="flex gap-1.5">
-                <input type="date" name="from" value="<?php echo $e($from); ?>" class="field-input" aria-label="From">
-                <input type="date" name="to" value="<?php echo $e($to); ?>" class="field-input" aria-label="To">
+                <input type="date" name="from" value="<?php echo $e($from); ?>" class="field-input min-w-0" aria-label="From">
+                <input type="date" name="to" value="<?php echo $e($to); ?>" class="field-input min-w-0" aria-label="To">
             </div>
         </div>
-        <div class="flex gap-2">
+        <div class="flex gap-2 lg:col-span-2">
             <button type="submit" class="btn-primary">Filter</button>
             <?php if ($filters): ?><a href="audit_log.php" class="btn-ghost">Clear</a><?php endif; ?>
         </div>
